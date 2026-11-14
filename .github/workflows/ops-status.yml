@@ -59,6 +59,7 @@ jobs:
 
       - name: k3s ASGs
         run: |
+          # shellcheck disable=SC2016 # backticks are JMESPath literals, not shell
           aws autoscaling describe-auto-scaling-groups \
             --auto-scaling-group-names "${NAME}-k3s-server" "${NAME}-k3s-agents" \
             --query 'AutoScalingGroups[].{asg:AutoScalingGroupName,desired:DesiredCapacity,min:MinSize,max:MaxSize,instances:join(`, `, Instances[].join(`:`, [InstanceId, InstanceType, LifecycleState, HealthStatus]))}' \
@@ -66,6 +67,7 @@ jobs:
 
       - name: k3s server (via SSM)
         run: |
+          # shellcheck disable=SC2016 # backticks are JMESPath literals, not shell
           IID=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "${NAME}-k3s-server" \
                 --query 'AutoScalingGroups[0].Instances[?LifecycleState==`InService`].InstanceId | [0]' --output text)
           if [ -z "$IID" ] || [ "$IID" = "None" ]; then echo "no running server instance"; exit 0; fi
