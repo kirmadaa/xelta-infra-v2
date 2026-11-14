@@ -7,6 +7,9 @@
 ```mermaid
 flowchart TB
     U["Global users / browsers"] --> CF["Cloudflare CDN / DNS / WAF\nExternal service — not provisioned here"]
+    CICD["External CI/CD pipeline — not provisioned here"] -.->|"Push image to regional registry"| ECR1
+    CICD -.->|"Push image to regional registry"| ECR2
+    CICD -.->|"Push image to regional registry"| ECR3
     CF -.->|"Intended origin path; Cloudflare config is external"| A1
     CF -.->|"Intended origin path; Cloudflare config is external"| A2
     CF -.->|"Intended origin path; Cloudflare config is external"| A3
@@ -16,7 +19,6 @@ flowchart TB
 
     subgraph AWS["AWS account — production"]
       direction TB
-      REGISTRY["Regional Amazon ECR repositories\\nMumbai · Frankfurt · N. Virginia\\nNo cross-region replication"]
 
       subgraph R1["Mumbai — ap-south-1 | VPC 10.10.0.0/16"]
         direction TB
