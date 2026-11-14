@@ -18,4 +18,4 @@ New service = one `gateway_routes` entry (e.g. `paths = ["/dubbing"]`); the Work
    `origin-aps1.xelta.ai`. ACM validation CNAMEs (output `acm_validation_records`): **DNS only**.
 2. Workers & Pages → Create → paste `worker.js` → Deploy → Settings → Domains & Routes:
    add routes `test.xelta.ai/*` and `testapi.xelta.ai/*`.
-3. SSL/TLS: Flexible until `ecs.https = true` is applied, then **Full (strict)**.
+3. SSL/TLS: **Full (strict)** (the ALBs serve the ACM certificate for test/testapi on 443).

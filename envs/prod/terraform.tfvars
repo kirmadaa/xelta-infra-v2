@@ -57,10 +57,10 @@ ecs = {
     "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
   ]
 
-  # ALB certificate (ACM, DNS-validated at Cloudflare). Flip https = true once
-  # acm_status is ISSUED (see the acm_validation_records output).
+  # ALB certificate (ACM, validated by CNAMEs at Cloudflare, "DNS only"; keep them for renewals).
+  # https = true: 443 listener + HTTP->HTTPS redirect; Cloudflare SSL mode Full (strict).
   acm_domains = ["test.xelta.ai", "testapi.xelta.ai"]
-  https       = false
+  https       = true
 
   # Kong (ECS service "kong") is the single entry point: ALB -> Kong -> ECS (Cloud Map) / k3s NodePorts.
   edge = { mode = "gateway", gateway_service = "kong" }
