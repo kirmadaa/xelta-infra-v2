@@ -13,7 +13,7 @@ on:
       region:
         description: Region
         type: choice
-        options: [ap-south-1, eu-central-1, us-east-1]
+        options: [ap-south-1, eu-west-3, eu-central-1, us-east-1]
         default: ap-south-1
         required: true
 
@@ -37,7 +37,7 @@ jobs:
       - name: resolve names
         run: |
           case "$AWS_REGION" in
-            ap-south-1) short=aps1 ;; eu-central-1) short=euc1 ;; us-east-1) short=use1 ;;
+            ap-south-1) short=aps1 ;; eu-central-1) short=euc1 ;; eu-west-3) short=euw3 ;; us-east-1) short=use1 ;;
           esac
           echo "NAME=xelta-${ENVIRONMENT}-${short}" >> "$GITHUB_ENV"
 

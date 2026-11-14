@@ -1,6 +1,6 @@
 locals {
-  supported_regions = ["ap-south-1", "eu-central-1", "us-east-1"]
-  region_short      = { "ap-south-1" = "aps1", "eu-central-1" = "euc1", "us-east-1" = "use1" }
+  supported_regions = ["ap-south-1", "eu-central-1", "eu-west-3", "us-east-1"]
+  region_short      = { "ap-south-1" = "aps1", "eu-central-1" = "euc1", "eu-west-3" = "euw3", "us-east-1" = "use1" }
 
   ssm_prefix = coalesce(var.ssm_parameter_prefix, "/${var.project}/${var.environment}")
 
@@ -27,6 +27,10 @@ locals {
       az_count = try(var.regions[r].az_count, 2)
       nat_mode = coalesce(try(var.regions[r].nat_mode, null), var.network.nat_mode)
       cert     = try(var.regions[r].certificate_arn, null)
+
+      ecs = merge(var.ecs, {
+        alb_deletion_protection = coalesce(try(var.regions[r].alb_deletion_protection, null), var.ecs.alb_deletion_protection)
+      })
 
       k3s = merge(var.k3s, {
         for k, v in try(var.regions[r].k3s, {}) : k => v if v != null
@@ -60,13 +64,13 @@ module "ap_south_1" {
   ssm_parameter_prefix = local.ssm_prefix
   ecs_schedule         = local.ecs_schedule
   k3s_schedule         = local.k3s_schedule
-  ecs                  = var.ecs
+  ecs                  = local.cfg["ap-south-1"].ecs
   ecr                  = var.ecr
   ecs_services         = local.cfg["ap-south-1"].ecs_services
   k3s                  = local.cfg["ap-south-1"].k3s
 }
 
-# ------------------------------------------------------------------ Frankfurt
+# ------------------------------------------------------------------ Frankfurt (being retired; kept so its resources can be destroyed)
 module "eu_central_1" {
   source    = "../modules/region"
   count     = local.enabled["eu-central-1"] ? 1 : 0
@@ -83,10 +87,33 @@ module "eu_central_1" {
   ssm_parameter_prefix = local.ssm_prefix
   ecs_schedule         = local.ecs_schedule
   k3s_schedule         = local.k3s_schedule
-  ecs                  = var.ecs
+  ecs                  = local.cfg["eu-central-1"].ecs
   ecr                  = var.ecr
   ecs_services         = local.cfg["eu-central-1"].ecs_services
   k3s                  = local.cfg["eu-central-1"].k3s
+}
+
+# ------------------------------------------------------------------ Paris
+module "eu_west_3" {
+  source    = "../modules/region"
+  count     = local.enabled["eu-west-3"] ? 1 : 0
+  providers = { aws = aws.eu_west_3 }
+
+  name                 = local.cfg["eu-west-3"].name
+  region               = "eu-west-3"
+  vpc_cidr             = local.cfg["eu-west-3"].vpc_cidr
+  az_count             = local.cfg["eu-west-3"].az_count
+  nat_mode             = local.cfg["eu-west-3"].nat_mode
+  enable_s3_endpoint   = var.network.enable_s3_endpoint
+  flow_logs            = var.network.flow_logs
+  certificate_arn      = local.cfg["eu-west-3"].cert
+  ssm_parameter_prefix = local.ssm_prefix
+  ecs_schedule         = local.ecs_schedule
+  k3s_schedule         = local.k3s_schedule
+  ecs                  = local.cfg["eu-west-3"].ecs
+  ecr                  = var.ecr
+  ecs_services         = local.cfg["eu-west-3"].ecs_services
+  k3s                  = local.cfg["eu-west-3"].k3s
 }
 
 # ------------------------------------------------------------------ N. Virginia
@@ -106,7 +133,7 @@ module "us_east_1" {
   ssm_parameter_prefix = local.ssm_prefix
   ecs_schedule         = local.ecs_schedule
   k3s_schedule         = local.k3s_schedule
-  ecs                  = var.ecs
+  ecs                  = local.cfg["us-east-1"].ecs
   ecr                  = var.ecr
   ecs_services         = local.cfg["us-east-1"].ecs_services
   k3s                  = local.cfg["us-east-1"].k3s

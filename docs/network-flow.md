@@ -49,13 +49,13 @@ flowchart TB
         end
       end
 
-      subgraph R2["Frankfurt — eu-central-1 | VPC 10.20.0.0/16"]
+      subgraph R2["Paris — eu-west-3 | VPC 10.40.0.0/16"]
         direction TB
         A2["Internet-facing ALB\nHTTP :80 · HTTPS absent in current prod tfvars"]
         E2["ECS Fargate tasks\nFrontend :3000 · Backend :5000\nPublic workload subnets + public IPs"]
         K2["k3s server + autoscaled agents\nPublic workload subnets + public IPs"]
         P2["Private subnets\nAvailable for manually managed DBs"]
-        ECR2["Frankfurt ECR repositories"]
+        ECR2["Paris ECR repositories"]
         S2["S3 Gateway VPC Endpoint"]
         IGW2["Internet Gateway"]
         A2 -->|"HTTP listener → target groups"| E2
@@ -85,7 +85,7 @@ flowchart TB
         K3 --> IGW3
       end
 
-      R1 <-->|"VPC peering + reciprocal routes\nMumbai ↔ Frankfurt"| R2
+      R1 <-->|"VPC peering + reciprocal routes\nMumbai ↔ Paris"| R2
       R1 <-->|"VPC peering + reciprocal routes\nMumbai ↔ N. Virginia"| R3
       R2 ---|"No direct peering configured"| R3
     end
@@ -114,9 +114,9 @@ flowchart TB
 
 ## Inter-region connectivity
 
-- Mumbai ↔ Frankfurt: VPC peering connection with reciprocal route entries.
+- Mumbai ↔ Paris: VPC peering connection with reciprocal route entries.
 - Mumbai ↔ N. Virginia: VPC peering connection with reciprocal route entries.
-- Frankfurt ↔ N. Virginia: no direct peering/transit route is created by this repository.
+- Paris ↔ N. Virginia: no direct peering/transit route is created by this repository.
 - Peering makes VPC-CIDR routing possible; it does not itself grant application access. Security-group rules, NACLs, and receiving-service/database allow rules must permit traffic.
 - The comments and README describe using peering to reach a manually managed primary database in Mumbai. No database, Redis, MongoDB Atlas, database replication, or failover mechanism is provisioned here.
 

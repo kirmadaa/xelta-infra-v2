@@ -1,5 +1,5 @@
 # =====================================================================
-# PROD: Mumbai + Frankfurt + N. Virginia
+# PROD: Mumbai + Paris + N. Virginia (Frankfurt being retired)
 # =====================================================================
 project     = "xelta"
 environment = "prod"
@@ -13,8 +13,15 @@ regions = {
     # certificate_arn = "arn:aws:acm:ap-south-1:ACCOUNT_ID:certificate/..."   # null => HTTP-only ALB
   }
 
+  # Being retired: step 1 lifts ALB deletion protection, step 2 removes this block
+  # (which destroys everything Terraform created in Frankfurt).
   "eu-central-1" = {
-    vpc_cidr = "10.20.0.0/16"
+    vpc_cidr                = "10.20.0.0/16"
+    alb_deletion_protection = false
+  }
+
+  "eu-west-3" = {
+    vpc_cidr = "10.40.0.0/16"
   }
 
   "us-east-1" = {
@@ -31,7 +38,7 @@ network = {
 }
 
 vpc_peering = {
-  enabled = true # Mumbai <-> FRA, Mumbai <-> IAD (for your manually-run DB)
+  enabled = true # Mumbai <-> PAR, Mumbai <-> IAD (for your manually-run DB)
 }
 
 # ---------------------------------------------------------------- ECR: own repos in EVERY enabled region (no replication)

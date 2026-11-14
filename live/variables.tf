@@ -43,7 +43,7 @@ variable "ssm_parameter_prefix" {
 # ---------------------------------------------------------------- regions
 variable "regions" {
   description = <<-EOT
-    Per-region settings. Keys: ap-south-1, eu-central-1, us-east-1.
+    Per-region settings. Keys: ap-south-1, eu-central-1, eu-west-3, us-east-1.
     Omitted region = disabled. `k3s` and `ecs_services` blocks override the env-wide
     values below for that region only (any field left out inherits the env value).
     EC2 instance types are intentionally NOT overridable per region: every region in an
@@ -55,6 +55,10 @@ variable "regions" {
     az_count        = optional(number, 2)
     nat_mode        = optional(string) # null => var.network.nat_mode
     certificate_arn = optional(string) # ACM cert in that region for the ALB; null => HTTP only
+
+    # null => var.ecs.alb_deletion_protection. Set false on a region before removing it,
+    # otherwise the ALB delete is refused.
+    alb_deletion_protection = optional(bool)
 
     k3s = optional(object({
       server_data_volume_gb          = optional(number)
@@ -80,8 +84,8 @@ variable "regions" {
   }))
 
   validation {
-    condition     = alltrue([for k in keys(var.regions) : contains(["ap-south-1", "eu-central-1", "us-east-1"], k)])
-    error_message = "regions keys must be ap-south-1, eu-central-1 or us-east-1 (add a provider + module block in live/ to support more)."
+    condition     = alltrue([for k in keys(var.regions) : contains(["ap-south-1", "eu-central-1", "eu-west-3", "us-east-1"], k)])
+    error_message = "regions keys must be ap-south-1, eu-central-1, eu-west-3 or us-east-1 (add a provider + module block in live/ to support more)."
   }
 }
 
