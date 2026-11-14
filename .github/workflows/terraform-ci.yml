@@ -1,0 +1,168 @@
+name: terraform-ci
+
+# Static checks on every PR; then a plan per environment, posted as a PR comment.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  TFLINT_VERSION: v0.66.0
+  CHECKOV_VERSION: "3.4.5"
+  ACTIONLINT_VERSION: "1.7.12"
+  STATE_REGION: ap-south-1
+
+jobs:
+  static:
+    name: fmt / validate / lint / scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: tf
+        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.tf.outputs.version }}
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -recursive -check -diff
+
+      - name: terraform validate
+        working-directory: live
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+
+      - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # avoids rate limits when downloading the AWS ruleset
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
+          tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl" --format compact
+
+      - name: checkov
+        run: |
+          python3 -m pip install --quiet "checkov==${CHECKOV_VERSION}"
+          checkov --config-file .checkov.yaml
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+
+      - name: actionlint
+        run: |
+          curl -sSfL -o actionlint.tgz \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          tar -xzf actionlint.tgz actionlint
+          ./actionlint -color
+
+  plan:
+    name: plan (${{ matrix.environment }})
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, prep, prod]
+    env:
+      HAS_AWS: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' }}
+    steps:
+      - name: skip when AWS secrets are missing
+        if: env.HAS_AWS != 'true'
+        run: echo "::warning::AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY not set; skipping plan."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.HAS_AWS == 'true'
+        with:
+          persist-credentials: false
+
+      - id: tf
+        if: env.HAS_AWS == 'true'
+        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: env.HAS_AWS == 'true'
+        with:
+          terraform_version: ${{ steps.tf.outputs.version }}
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: env.HAS_AWS == 'true'
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.STATE_REGION }}
+
+      - name: terraform init
+        if: env.HAS_AWS == 'true'
+        working-directory: live
+        run: |
+          ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+          terraform init \
+            -backend-config="../envs/${{ matrix.environment }}/backend.hcl" \
+            -backend-config="bucket=xelta-tfstate-${ACCOUNT_ID}"
+
+      - name: terraform plan
+        id: plan
+        if: env.HAS_AWS == 'true'
+        working-directory: live
+        run: |
+          set +e
+          terraform plan -lock=false -detailed-exitcode -no-color \
+            -var-file="../envs/${{ matrix.environment }}/terraform.tfvars" -out=tfplan > plan.log 2>&1
+          code=$?
+          set -e
+          cat plan.log
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 1 ]; then exit 1; fi
+          terraform show -no-color tfplan > plan.txt
+
+      - name: comment plan on PR
+        if: env.HAS_AWS == 'true' && github.event_name == 'pull_request' && always() && steps.plan.outcome != 'skipped'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ENVIRONMENT: ${{ matrix.environment }}
+          EXITCODE: ${{ steps.plan.outputs.exitcode }}
+        with:
+          script: |
+            const fs = require('fs');
+            const env = process.env.ENVIRONMENT;
+            const code = process.env.EXITCODE;
+            const file = fs.existsSync('live/plan.txt') ? 'live/plan.txt' : 'live/plan.log';
+            let body = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : 'no output';
+            const summary = (body.match(/^Plan: .*$/m) || [code === '0' ? 'No changes.' : 'Plan failed'])[0];
+            if (body.length > 60000) body = body.slice(0, 60000) + '\n... (truncated, see job log)';
+            const marker = `<!-- terraform-plan-${env} -->`;
+            const status = code === '1' ? '❌' : '✅';
+            const text = `${marker}\n### ${status} Terraform plan: \`${env}\`\n**${summary}**\n<details><summary>Show plan</summary>\n\n\`\`\`hcl\n${body}\n\`\`\`\n</details>`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: text });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body: text });
+            }

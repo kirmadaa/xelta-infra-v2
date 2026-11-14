@@ -28,5 +28,6 @@ output "regions" {
 }
 
 output "ssm_parameter_prefix" {
-  value = local.ssm_prefix
+  description = "SSM path under which this environment's app secrets must be created."
+  value       = local.ssm_prefix
 }

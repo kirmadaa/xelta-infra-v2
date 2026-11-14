@@ -4,15 +4,18 @@ variable "name" {
 }
 
 variable "region" {
-  type = string
+  description = "AWS region of this cluster."
+  type        = string
 }
 
 variable "account_id" {
-  type = string
+  description = "AWS account ID (used to build ARNs)."
+  type        = string
 }
 
 variable "vpc_id" {
-  type = string
+  description = "VPC to deploy into."
+  type        = string
 }
 
 variable "subnet_ids" {
@@ -26,14 +29,17 @@ variable "server_az" {
 }
 
 variable "assign_public_ip" {
-  type = bool
+  description = "Give nodes a public IP (required when there is no NAT gateway)."
+  type        = bool
 }
 
 variable "ssm_parameter_prefix" {
-  type = string
+  description = "SSM path prefix; the join token is stored under it."
+  type        = string
 }
 
 variable "schedule" {
+  description = "Optional off-hours scale-to-zero schedule (Unix cron syntax)."
   type = object({
     enabled         = bool
     timezone        = string
@@ -75,6 +81,7 @@ variable "config" {
 }
 
 variable "tags" {
-  type    = map(string)
-  default = {}
+  description = "Tags applied to resources in this module."
+  type        = map(string)
+  default     = {}
 }

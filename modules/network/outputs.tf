@@ -1,21 +1,26 @@
 output "vpc_id" {
-  value = aws_vpc.this.id
+  description = "VPC ID."
+  value       = aws_vpc.this.id
 }
 
 output "vpc_cidr" {
-  value = aws_vpc.this.cidr_block
+  description = "VPC CIDR block."
+  value       = aws_vpc.this.cidr_block
 }
 
 output "azs" {
-  value = local.azs
+  description = "Availability zones used, in subnet order."
+  value       = local.azs
 }
 
 output "public_subnet_ids" {
-  value = aws_subnet.public[*].id
+  description = "Public subnet IDs, one per AZ."
+  value       = aws_subnet.public[*].id
 }
 
 output "private_subnet_ids" {
-  value = aws_subnet.private[*].id
+  description = "Private subnet IDs, one per AZ (also for your databases)."
+  value       = aws_subnet.private[*].id
 }
 
 output "route_table_ids" {

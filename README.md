@@ -22,30 +22,55 @@ Per region (Mumbai `ap-south-1`, Frankfurt `eu-central-1`, N. Virginia `us-east-
 ## Layout
 
 ```
-bootstrap/          one-time: S3 state bucket + DynamoDB lock table
+.github/workflows/  terraform-ci (PR checks + plans), terraform-deploy (apply), bootstrap-state
+scripts/            bootstrap-state.sh: S3 state bucket (once per AWS account)
 live/               the root module (one copy for all envs)
 envs/<env>/         backend.hcl + terraform.tfvars  (dev | prep | prod)
-modules/network     VPC, public/private subnets, optional NAT, S3 endpoint
+modules/network     VPC, subnets, optional NAT, S3 endpoint, flow logs, default-SG lockdown
 modules/ecs         cluster, ALB, Fargate services, autoscaling
 modules/k3s         server/agent ASGs, IAM, bootstrap scripts, autoscaler, spot handler
 modules/region      network + ecr + ecs + k3s for one region
 ```
 
-## Usage
+## Deploying (GitHub Actions)
+
+### One-time setup
+
+1. **Repository secrets** (Settings → Secrets and variables → Actions):
+   `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. Use a dedicated IAM user for CI only.
+   For separate AWS accounts per env, add the same two secrets on each GitHub Environment instead (they override the repo-level ones for deploys).
+2. **GitHub Environments** (Settings → Environments): create `dev`, `prep`, `prod`.
+   Add **required reviewers** to `prep` and `prod` so every apply waits for approval.
+3. **State bucket:** Actions → **bootstrap-state** → Run workflow. This creates `xelta-tfstate-<account_id>` in ap-south-1 (versioned, encrypted, public access blocked, TLS-only). Re-running is safe.
+4. **Branch protection** on `main`: require PRs and the `terraform-ci` checks to pass.
+
+### Day to day
+
+| You do | What runs |
+|---|---|
+| Open a PR | `terraform-ci`: fmt, validate, tflint, checkov, shellcheck, actionlint, then a **plan for dev, prep and prod**, posted as PR comments |
+| Merge to `main` | `terraform-deploy`: **apply dev** |
+| Actions → terraform-deploy → Run (env + action) | plan / apply / destroy any env. prep/prod wait for reviewer approval. Destroy also needs `confirm = destroy-<env>` |
+
+Locking uses S3-native lockfiles (`use_lockfile`), so there's no DynamoDB table.
+
+### Running locally (optional)
+
+Requires Terraform `1.17.2` (`.terraform-version`), plus tflint, checkov and shellcheck. Homebrew core ships only the old 1.5.7; use `brew install hashicorp/tap/terraform`.
 
 ```bash
-# 1. once per AWS account
-cd bootstrap && terraform init && terraform apply
-#    -> put the printed bucket name into envs/*/backend.hcl
-
-# 2. per environment
-cd live
-terraform init -reconfigure -backend-config=../envs/prod/backend.hcl
-terraform plan  -var-file=../envs/prod/terraform.tfvars
-terraform apply -var-file=../envs/prod/terraform.tfvars
+make check            # fmt + validate + tflint + checkov (what CI runs)
+make plan ENV=dev     # needs AWS credentials in your shell
+make apply ENV=dev
+pre-commit install    # run the same checks on every commit
 ```
 
-Always `init -reconfigure` when switching envs: each env has its own state file.
+## Quality gates
+
+- **Versions pinned:** Terraform `>= 1.17, < 2`, AWS provider `~> 6.73`, every GitHub Action pinned to a commit SHA, lock file with Linux and macOS hashes.
+- **tflint** (`.tflint.hcl`): the full `terraform` preset plus the AWS ruleset. Every variable and output has a type and description.
+- **checkov** (`.checkov.yaml`): 0 failures. Intentional exceptions are written **inline** next to the resource as `#checkov:skip=<ID>:<reason>` (for example, public subnets in the no-NAT design, Cloudflare in front for WAF and logs, AWS-managed KMS keys). Nothing is skipped globally.
+- **Hardening:** IMDSv2 required, EBS/ECR/SSM/log encryption, VPC flow logs, default SG with no rules, AZs allowlisted, ECR tags **immutable** with scan on push, and `"latest"` image tags rejected by validation.
 
 ## Changing sizes and types
 
@@ -96,9 +121,10 @@ Node labels for scheduling: `role=server|agent`, `lifecycle=on-demand|spot`, `to
   ```
 - **Bootstrap log** on any node: `/var/log/k3s-bootstrap.log`.
 - **Replacing the server:** terminate the instance. The ASG launches a new one, which re-attaches the data volume, updates `server.<cluster>.k3s.internal`, and agents reconnect. The volume is AZ-bound, so the server always stays in the first AZ.
-- **ECR:** every enabled region gets its own repos (`ecr.repositories`), with no replication. CI must push each image to every region's registry (`<account>.dkr.ecr.<region>.amazonaws.com/<repo>`). Repo names are per account+region: if envs share an account, enable ECR in one env, or give each env a `repository_prefix` such as `"prep/"`. k3s nodes pull through the kubelet `ecr-credential-provider` (installed automatically).
+- **ECR:** every enabled region gets its own repos (`ecr.repositories`), with no replication. Tags are **immutable**: service CI pushes a unique tag (release or git SHA) to every region's registry (`<account>.dkr.ecr.<region>.amazonaws.com/<repo>`), and you deploy it by setting `image_tag` in tfvars. Repo names are per account+region: if envs share an account, enable ECR in one env, or give each env a `repository_prefix` such as `"prep/"`. k3s nodes pull through the kubelet `ecr-credential-provider` (installed automatically).
 - **App secrets:** `ecs_services.<svc>.secrets = { ENV = "/xelta/prod/..." }` reads SSM parameters. Create them in **every** enabled region; the ECS execution role can read `/<project>/<env>/*`.
 - **Fargate Spot is x86_64 only.** Validation stops you from combining Spot with ARM64. k3s nodes default to Graviton (`arm64`), so build multi-arch images for k3s services.
 - **HTTPS:** set `regions.<r>.certificate_arn` (ACM in that region, e.g. an imported Cloudflare origin cert). Without it the ALB serves HTTP only. To accept traffic only from Cloudflare, put Cloudflare's IP ranges in `ecs.alb_ingress_cidrs`.
+- **VPC flow logs:** on by default (rejected traffic, 14 days). Prod logs all traffic for 30 days (`network.flow_logs`).
 - **Off-hours (dev/prep):** `schedule.enabled = true` scales ECS services and both k3s ASGs to 0 at night. ASG crons use Unix syntax; ECS crons use AWS syntax (day 1 = Sunday).
 - **Pinned versions** (k3s 1.37 line): k3s `v1.37.2+k3s1`, cluster-autoscaler chart `9.60.0`, NTH chart `0.21.0`, ecr-credential-provider `v1.37.0`. Bump them together via the `k3s` tfvars block.

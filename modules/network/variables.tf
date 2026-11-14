@@ -1,18 +1,26 @@
 variable "name" {
-  type = string
+  description = "Resource name prefix, e.g. xelta-prod-aps1."
+  type        = string
 }
 
 variable "region" {
-  type = string
+  description = "AWS region (used for endpoint service names)."
+  type        = string
 }
 
 variable "cidr" {
-  type = string
+  description = "VPC CIDR block (a /16 is expected)."
+  type        = string
 }
 
 variable "az_count" {
-  type    = number
-  default = 2
+  description = "Number of availability zones to span (zones a, b, c are allowlisted)."
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.az_count >= 1 && var.az_count <= 3
+    error_message = "az_count must be 1-3."
+  }
 }
 
 variable "nat_mode" {
@@ -26,11 +34,27 @@ variable "nat_mode" {
 }
 
 variable "enable_s3_endpoint" {
-  type    = bool
-  default = true
+  description = "Create a free S3 gateway endpoint."
+  type        = bool
+  default     = true
+}
+
+variable "flow_logs" {
+  description = "VPC flow logs to CloudWatch Logs."
+  type = object({
+    enabled        = bool
+    traffic_type   = string
+    retention_days = number
+  })
+  default = { enabled = true, traffic_type = "REJECT", retention_days = 14 }
+  validation {
+    condition     = contains(["ACCEPT", "REJECT", "ALL"], var.flow_logs.traffic_type)
+    error_message = "flow_logs.traffic_type must be ACCEPT, REJECT or ALL."
+  }
 }
 
 variable "tags" {
-  type    = map(string)
-  default = {}
+  description = "Tags applied to resources in this module."
+  type        = map(string)
+  default     = {}
 }

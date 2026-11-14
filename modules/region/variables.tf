@@ -1,37 +1,55 @@
 variable "name" {
-  type = string
+  description = "Resource name prefix, e.g. xelta-prod-aps1."
+  type        = string
 }
 
 variable "region" {
-  type = string
+  description = "AWS region of this stack."
+  type        = string
 }
 
 variable "vpc_cidr" {
-  type = string
+  description = "VPC CIDR block."
+  type        = string
 }
 
 variable "az_count" {
-  type = number
+  description = "Number of availability zones."
+  type        = number
 }
 
 variable "nat_mode" {
-  type = string
+  description = "none, single or per_az."
+  type        = string
 }
 
 variable "enable_s3_endpoint" {
-  type = bool
+  description = "Create a free S3 gateway endpoint."
+  type        = bool
+}
+
+variable "flow_logs" {
+  description = "VPC flow log settings."
+  type = object({
+    enabled        = bool
+    traffic_type   = string
+    retention_days = number
+  })
 }
 
 variable "certificate_arn" {
-  type    = string
-  default = null
+  description = "ACM certificate for the ALB HTTPS listener; null = HTTP only."
+  type        = string
+  default     = null
 }
 
 variable "ssm_parameter_prefix" {
-  type = string
+  description = "SSM path for app secrets."
+  type        = string
 }
 
 variable "ecs_schedule" {
+  description = "Off-hours schedule for ECS (AWS cron syntax)."
   type = object({
     enabled         = bool
     timezone        = string
@@ -41,6 +59,7 @@ variable "ecs_schedule" {
 }
 
 variable "k3s_schedule" {
+  description = "Off-hours schedule for k3s ASGs (Unix cron syntax)."
   type = object({
     enabled         = bool
     timezone        = string
@@ -50,6 +69,7 @@ variable "k3s_schedule" {
 }
 
 variable "ecs" {
+  description = "Settings shared by every ECS service."
   type = object({
     container_insights      = bool
     log_retention_days      = number
@@ -96,21 +116,22 @@ variable "ecs_services" {
 }
 
 variable "ecr" {
+  description = "ECR repositories to create in this region."
   type = object({
-    enabled              = bool
-    repositories         = list(string)
-    repository_prefix    = string
-    image_tag_mutability = string
-    scan_on_push         = bool
-    keep_last_images     = number
+    enabled           = bool
+    repositories      = list(string)
+    repository_prefix = string
+    keep_last_images  = number
   })
 }
 
 variable "k3s" {
-  type = any # validated at the root (live/variables.tf) and by the k3s module's typed variable
+  description = "Effective k3s settings for this region."
+  type        = any # validated at the root (live/variables.tf) and by the k3s module's typed variable
 }
 
 variable "tags" {
-  type    = map(string)
-  default = {}
+  description = "Tags applied to every resource in the region."
+  type        = map(string)
+  default     = {}
 }

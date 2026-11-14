@@ -1,25 +1,31 @@
 output "cluster_name" {
-  value = local.cluster_name
+  description = "k3s cluster name (also the cluster-autoscaler discovery tag)."
+  value       = local.cluster_name
 }
 
 output "server_fqdn" {
-  value = local.server_fqdn
+  description = "Private DNS name agents use to reach the API server."
+  value       = local.server_fqdn
 }
 
 output "server_asg_name" {
-  value = aws_autoscaling_group.server.name
+  description = "Auto Scaling group running the single k3s server."
+  value       = aws_autoscaling_group.server.name
 }
 
 output "agent_asg_name" {
-  value = aws_autoscaling_group.agent.name
+  description = "Auto Scaling group running the k3s agents."
+  value       = aws_autoscaling_group.agent.name
 }
 
 output "security_group_id" {
-  value = aws_security_group.nodes.id
+  description = "Security group shared by all k3s nodes."
+  value       = aws_security_group.nodes.id
 }
 
 output "server_role_arn" {
-  value = aws_iam_role.server.arn
+  description = "IAM role of the k3s server node."
+  value       = aws_iam_role.server.arn
 }
 
 output "agent_role_name" {
@@ -28,9 +34,11 @@ output "agent_role_name" {
 }
 
 output "token_ssm_parameter" {
-  value = aws_ssm_parameter.token.name
+  description = "SSM SecureString holding the k3s join token."
+  value       = aws_ssm_parameter.token.name
 }
 
 output "server_data_volume_id" {
-  value = aws_ebs_volume.server_data.id
+  description = "Persistent EBS volume holding k3s server state."
+  value       = aws_ebs_volume.server_data.id
 }
