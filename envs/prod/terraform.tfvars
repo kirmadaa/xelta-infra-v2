@@ -48,7 +48,19 @@ ecs = {
   log_retention_days      = 30
   alb_deletion_protection = true
   alb_idle_timeout        = 120
-  # alb_ingress_cidrs     = [ ...Cloudflare IP ranges... ]   # lock ALB to Cloudflare
+
+  # Only Cloudflare reaches the ALBs (https://www.cloudflare.com/ips-v4, checked 2026-11-14).
+  alb_ingress_cidrs = [
+    "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+    "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+    "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+    "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+  ]
+
+  # ALB certificate (ACM, DNS-validated at Cloudflare). Flip https = true once
+  # acm_status is ISSUED (see the acm_validation_records output).
+  acm_domains = ["test.xelta.ai", "testapi.xelta.ai"]
+  https       = false
 
   # Kong (ECS service "kong") is the single entry point: ALB -> Kong -> ECS (Cloud Map) / k3s NodePorts.
   edge = { mode = "gateway", gateway_service = "kong" }
@@ -81,9 +93,8 @@ ecs_services = {
       KONG_PROXY_ACCESS_LOG       = "/dev/stdout"
       KONG_PROXY_ERROR_LOG        = "/dev/stderr"
       KONG_NGINX_WORKER_PROCESSES = "auto"
-      KONG_TRUSTED_IPS            = "0.0.0.0/0,::/0" # ALB (behind Cloudflare) sets X-Forwarded-For
-      KONG_REAL_IP_HEADER         = "X-Forwarded-For"
-      KONG_REAL_IP_RECURSIVE      = "on"
+      KONG_TRUSTED_IPS            = "0.0.0.0/0,::/0"   # only Cloudflare -> ALB can reach Kong
+      KONG_REAL_IP_HEADER         = "CF-Connecting-IP" # set by Cloudflare (the ALB only accepts Cloudflare)
       KONG_HEADERS                = "off"
       KONG_DNS_ORDER              = "LAST,A,CNAME" # Cloud Map serves A records
     }
@@ -138,17 +149,21 @@ ecs_services = {
 
 # ---------------------------------------------------------------- Kong routes (ALB -> Kong -> upstream)
 gateway_routes = {
+  # test.xelta.ai / testapi.xelta.ai: Cloudflare Worker (cloudflare/edge-router) -> nearest ALB -> Kong.
   frontend = {
-    hosts    = ["app.example.com"] # TODO: real hostname
+    hosts    = ["test.xelta.ai"]
     upstream = "ecs:frontend"
   }
   backend = {
-    hosts    = ["api.example.com"] # TODO: real hostname
+    hosts    = ["testapi.xelta.ai"]
     upstream = "ecs:backend"
   }
+  # xelta-view under the API host: testapi.xelta.ai/agent/<path> -> xelta-view /<path>
   "xelta-view" = {
-    hosts           = ["agent.example.com"] # TODO: real hostname
-    upstream        = "k3s:30081"           # k8s/apps/xelta-view: service.nodePort
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/agent"]
+    strip_path      = true
+    upstream        = "k3s:30081" # k8s/apps/xelta-view: service.nodePort
     read_timeout_ms = 300000
   }
 }

@@ -158,6 +158,14 @@ variable "ecs" {
     alb_deletion_protection = optional(bool, false)
     ssl_policy              = optional(string, "ELBSecurityPolicy-TLS13-1-2-2021-06")
 
+    # Public ACM certificate per region for the ALB (DNS-validated; the validation
+    # CNAMEs are in the output acm_validation_records, same in every region).
+    # Step 1: set acm_domains and apply; add the records at your DNS (Cloudflare,
+    # "DNS only"). Step 2: set https = true and apply (adds the 443 listener and an
+    # HTTP->HTTPS redirect). A region's certificate_arn, if set, takes precedence.
+    acm_domains = optional(list(string), [])
+    https       = optional(bool, false)
+
     # Edge routing. "alb": the ALB routes each ECS service by host/path rule.
     # "gateway": the ALB sends everything to one ECS service (Kong), which routes
     # by var.gateway_routes to ECS services (Cloud Map DNS) and k3s NodePorts.

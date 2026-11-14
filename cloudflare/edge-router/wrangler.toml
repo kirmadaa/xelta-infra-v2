@@ -1,0 +1,24 @@
+# Deployed by .github/workflows/cloudflare-edge.yml (wrangler 4.156.0).
+name               = "xelta-edge-router-test"
+main               = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev        = false
+preview_urls       = false
+
+routes = [
+  { pattern = "test.xelta.ai/*", zone_name = "xelta.ai" },
+  { pattern = "testapi.xelta.ai/*", zone_name = "xelta.ai" },
+]
+
+[vars]
+# Regions in rotation (drop one to take it out, e.g. "aps1,use1").
+REGIONS              = "aps1,euw3,use1"
+# Proxied DNS records pointing at each region's ALB (used via resolveOverride).
+ORIGIN_TEMPLATE      = "origin-{region}.xelta.ai"
+COOKIE_NAME          = "xelta_test_region"
+COOKIE_DOMAIN        = "xelta.ai"
+AFFINITY_TTL_SECONDS = "21600" # 6 h: longer than any generation job
+DOWN_TTL_SECONDS     = "30"
+
+[observability]
+enabled = true
