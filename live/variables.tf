@@ -43,6 +43,8 @@ variable "regions" {
     Per-region settings. Keys: ap-south-1, eu-central-1, us-east-1.
     Omitted region = disabled. `k3s` and `ecs_services` blocks override the env-wide
     values below for that region only (any field left out inherits the env value).
+    EC2 instance types are intentionally NOT overridable per region: every region in an
+    env runs the same machines (set them once in var.k3s).
   EOT
   type = map(object({
     enabled         = optional(bool, true)
@@ -52,9 +54,7 @@ variable "regions" {
     certificate_arn = optional(string) # ACM cert in that region for the ALB; null => HTTP only
 
     k3s = optional(object({
-      server_instance_type           = optional(string)
       server_data_volume_gb          = optional(number)
-      agent_instance_types           = optional(list(string))
       agent_min                      = optional(number)
       agent_max                      = optional(number)
       agent_on_demand_base           = optional(number)
@@ -117,14 +117,19 @@ variable "schedule" {
 
 # ---------------------------------------------------------------- ECR
 variable "ecr" {
-  description = "ECR repos are account-wide: enable in ONE env per AWS account (or in each env if they are separate accounts)."
+  description = <<-EOT
+    Every enabled region gets its own ECR repositories (no cross-region replication);
+    push images to each region's registry. Repo names are per account+region, so if
+    several envs share an AWS account either enable ECR in one env only, or give each
+    env its own `repository_prefix` (e.g. "prod/" -> prod/app-xelta).
+  EOT
   type = object({
     enabled              = optional(bool, false)
     repositories         = optional(list(string), [])
+    repository_prefix    = optional(string, "")
     image_tag_mutability = optional(string, "MUTABLE")
     scan_on_push         = optional(bool, true)
     keep_last_images     = optional(number, 30)
-    replicate            = optional(bool, true) # to every other enabled region
   })
   default = {}
 }
@@ -146,7 +151,7 @@ variable "ecs_services" {
   description = "Fargate services (FE/BE). Defaults = first task On-Demand, then 20% On-Demand / 80% Spot, min 2 tasks, scale at 80% CPU."
   type = map(object({
     # Image: either `image` (full URI incl. tag) or `ecr_repository` + `image_tag`
-    # (resolved to this account's ECR registry in each region).
+    # (resolved to the env's ECR in each region, incl. ecr.repository_prefix).
     image          = optional(string)
     ecr_repository = optional(string)
     image_tag      = optional(string, "latest")
@@ -215,13 +220,15 @@ variable "k3s" {
     arch    = optional(string, "arm64") # arm64 (Graviton) | x86_64 - must match the instance types
     ami_id  = optional(string)          # null = latest Amazon Linux 2023 for `arch`
 
-    server_instance_type         = optional(string, "t4g.large")
+    # Memory-optimised Graviton4 (8 GiB per vCPU). Same type in every region of an env.
+    server_instance_type         = optional(string, "r8g.large")
     server_root_volume_gb        = optional(number, 30)
     server_data_volume_gb        = optional(number, 50) # persistent: datastore, certs, images
     server_snapshot_retain_count = optional(number, 7)  # daily EBS snapshots kept
 
-    # Keep the same vCPU/memory shape so cluster-autoscaler's sizing is accurate.
-    agent_instance_types           = optional(list(string), ["m7g.large", "m6g.large", "m7gd.large", "m6gd.large"])
+    # Same vCPU/memory shape across the list (cluster-autoscaler sizes nodes from it);
+    # several families only to widen the Spot capacity pools. Fastest CPUs first.
+    agent_instance_types           = optional(list(string), ["r8g.large", "r7g.large", "r8gd.large", "r7gd.large"])
     agent_min                      = optional(number, 0)
     agent_max                      = optional(number, 5)
     agent_on_demand_base           = optional(number, 0)  # server node is already your always-on On-Demand node

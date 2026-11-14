@@ -22,12 +22,9 @@ output "regions" {
       k3s_agent_asg       = m.k3s_agent_asg_name
       k3s_security_group  = m.k3s_security_group_id
       ecs_tasks_sec_group = m.ecs_tasks_security_group_id
+      ecr_repository_urls = m.ecr_repository_urls
     }
   }
-}
-
-output "ecr_repository_urls" {
-  value = { for k, v in aws_ecr_repository.this : k => v.repository_url }
 }
 
 output "ssm_parameter_prefix" {

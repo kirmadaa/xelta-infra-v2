@@ -1,7 +1,6 @@
 locals {
   supported_regions = ["ap-south-1", "eu-central-1", "us-east-1"]
   region_short      = { "ap-south-1" = "aps1", "eu-central-1" = "euc1", "us-east-1" = "use1" }
-  hub_region        = "ap-south-1"
 
   ssm_prefix = coalesce(var.ssm_parameter_prefix, "/${var.project}/${var.environment}")
 
@@ -61,6 +60,7 @@ module "ap_south_1" {
   ecs_schedule         = local.ecs_schedule
   k3s_schedule         = local.k3s_schedule
   ecs                  = var.ecs
+  ecr                  = var.ecr
   ecs_services         = local.cfg["ap-south-1"].ecs_services
   k3s                  = local.cfg["ap-south-1"].k3s
 }
@@ -82,6 +82,7 @@ module "eu_central_1" {
   ecs_schedule         = local.ecs_schedule
   k3s_schedule         = local.k3s_schedule
   ecs                  = var.ecs
+  ecr                  = var.ecr
   ecs_services         = local.cfg["eu-central-1"].ecs_services
   k3s                  = local.cfg["eu-central-1"].k3s
 }
@@ -103,6 +104,7 @@ module "us_east_1" {
   ecs_schedule         = local.ecs_schedule
   k3s_schedule         = local.k3s_schedule
   ecs                  = var.ecs
+  ecr                  = var.ecr
   ecs_services         = local.cfg["us-east-1"].ecs_services
   k3s                  = local.cfg["us-east-1"].k3s
 }

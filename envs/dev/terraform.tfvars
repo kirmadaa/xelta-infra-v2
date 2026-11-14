@@ -68,10 +68,10 @@ ecs_services = {
 
 k3s = {
   arch                  = "arm64"
-  server_instance_type  = "t4g.large"
+  server_instance_type  = "r8g.large" # 2 vCPU / 16 GiB
   server_data_volume_gb = 30
 
-  agent_instance_types = ["t4g.large", "m7g.large", "m6g.large"]
+  agent_instance_types = ["r8g.large", "r7g.large", "r8gd.large", "r7gd.large"]
   agent_min            = 0
   agent_max            = 2
 }

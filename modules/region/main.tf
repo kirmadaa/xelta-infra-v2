@@ -18,7 +18,7 @@ locals {
     for name, s in var.ecs_services : name => {
       image = (
         s.image != null ? s.image :
-        "${local.ecr_registry}/${s.ecr_repository}:${s.image_tag}"
+        "${local.ecr_registry}/${var.ecr.repository_prefix}${s.ecr_repository}:${s.image_tag}"
       )
       container_port            = s.container_port
       cpu                       = s.cpu

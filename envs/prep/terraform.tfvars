@@ -28,7 +28,8 @@ vpc_peering = {
   enabled = false
 }
 
-# Shares ECR with prod if it's the same AWS account.
+# Shares prod's per-region ECR repos if it's the same AWS account.
+# Separate account (or want isolation)? enabled = true, repository_prefix = "prep/".
 ecr = {
   enabled = false
 }
@@ -78,10 +79,10 @@ ecs_services = {
 
 k3s = {
   arch                  = "arm64"
-  server_instance_type  = "t4g.xlarge"
+  server_instance_type  = "r8g.xlarge" # 4 vCPU / 32 GiB, same in every region
   server_data_volume_gb = 50
 
-  agent_instance_types           = ["t4g.xlarge", "m7g.xlarge", "m6g.xlarge"]
+  agent_instance_types           = ["r8g.xlarge", "r7g.xlarge", "r8gd.xlarge", "r7gd.xlarge"]
   agent_min                      = 0
   agent_max                      = 3
   agent_on_demand_pct_above_base = 50

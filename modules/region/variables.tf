@@ -95,6 +95,17 @@ variable "ecs_services" {
   }))
 }
 
+variable "ecr" {
+  type = object({
+    enabled              = bool
+    repositories         = list(string)
+    repository_prefix    = string
+    image_tag_mutability = string
+    scan_on_push         = bool
+    keep_last_images     = number
+  })
+}
+
 variable "k3s" {
   type = any # validated at the root (live/variables.tf) and by the k3s module's typed variable
 }

@@ -11,7 +11,7 @@ locals {
 
 provider "aws" {
   alias   = "ap_south_1"
-  region  = "ap-south-1" # Mumbai (hub: ECR source, peering hub)
+  region  = "ap-south-1" # Mumbai (VPC peering hub)
   profile = var.aws_profile
   default_tags {
     tags = local.default_tags

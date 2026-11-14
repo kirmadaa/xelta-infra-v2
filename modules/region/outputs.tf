@@ -34,6 +34,10 @@ output "ecs_tasks_security_group_id" {
   value = module.ecs.tasks_security_group_id
 }
 
+output "ecr_repository_urls" {
+  value = { for k, v in aws_ecr_repository.this : k => v.repository_url }
+}
+
 output "k3s_cluster_name" {
   value = module.k3s.cluster_name
 }
