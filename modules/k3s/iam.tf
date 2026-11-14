@@ -87,6 +87,12 @@ data "aws_iam_policy_document" "server" {
     actions   = ["route53:ChangeResourceRecordSets"]
     resources = [aws_route53_zone.this.arn]
   }
+
+  statement {
+    sid       = "ReadManifests"
+    actions   = ["s3:GetObject"]
+    resources = ["${module.manifests_bucket.arn}/*"]
+  }
 }
 
 resource "aws_iam_role_policy" "server" {

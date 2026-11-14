@@ -7,7 +7,22 @@ terraform {
 }
 
 locals {
-  https = var.certificate_arn != null
+  https   = var.certificate_arn != null
+  gateway = var.edge.mode == "gateway"
+
+  # Services behind the ALB: all of them (mode "alb", one listener rule each), or
+  # only the gateway (mode "gateway", the listener's default action). Everything
+  # else is reached through Cloud Map.
+  alb_services  = local.gateway ? { for k, v in var.services : k => v if k == var.edge.gateway_service } : var.services
+  rule_services = local.gateway ? {} : var.services
+
+  # ALB -> task ports: traffic port + a separate health-check port if set.
+  alb_task_ports = toset(flatten([
+    for k, v in local.alb_services : compact([tostring(v.container_port), v.health_check_port == null ? "" : tostring(v.health_check_port)])
+  ]))
+
+  env_file_services = { for k, v in var.services : k => v if v.env_file }
+  env_bucket_name   = "${var.name}-env-${var.account_id}"
 }
 
 # ------------------------------------------------------------------ cluster
@@ -82,6 +97,37 @@ resource "aws_iam_role_policy" "execution_ssm" {
   name   = "ssm-secrets"
   role   = aws_iam_role.execution.id
   policy = data.aws_iam_policy_document.execution_ssm.json
+}
+
+data "aws_iam_policy_document" "execution_env_files" {
+  count = length(local.env_file_services) > 0 ? 1 : 0
+  statement {
+    sid       = "ReadEnvFiles"
+    actions   = ["s3:GetObject"]
+    resources = [for k, _ in local.env_file_services : "${module.env_bucket[0].arn}/${k}.env"]
+  }
+  statement {
+    sid       = "LocateEnvBucket"
+    actions   = ["s3:GetBucketLocation"]
+    resources = [module.env_bucket[0].arn]
+  }
+}
+
+resource "aws_iam_role_policy" "execution_env_files" {
+  count  = length(local.env_file_services) > 0 ? 1 : 0
+  name   = "env-files"
+  role   = aws_iam_role.execution.id
+  policy = data.aws_iam_policy_document.execution_env_files[0].json
+}
+
+# ------------------------------------------------------------------ env files (S3)
+# One private bucket per region. Upload <service>.env (KEY=VALUE lines); tasks
+# of services with env_file = true load it at start. Values never touch Terraform.
+module "env_bucket" {
+  source = "../private-bucket"
+  count  = length(local.env_file_services) > 0 ? 1 : 0
+  name   = local.env_bucket_name
+  tags   = var.tags
 }
 
 resource "aws_iam_role" "task" {
@@ -165,10 +211,21 @@ resource "aws_security_group" "tasks" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "tasks_from_alb" {
-  description                  = "Container port from the ALB"
-  for_each                     = { for k, v in var.services : tostring(v.container_port) => v... }
+  description                  = "Container / health-check port from the ALB"
+  for_each                     = local.alb_task_ports
   security_group_id            = aws_security_group.tasks.id
   referenced_security_group_id = aws_security_group.alb.id
+  from_port                    = tonumber(each.key)
+  to_port                      = tonumber(each.key)
+  ip_protocol                  = "tcp"
+}
+
+# Task -> task (the gateway reaching FE/BE through Cloud Map).
+resource "aws_vpc_security_group_ingress_rule" "tasks_from_tasks" {
+  description                  = "Container port from other ECS tasks (gateway -> services)"
+  for_each                     = local.gateway ? toset([for k, v in var.services : tostring(v.container_port) if k != var.edge.gateway_service]) : toset([])
+  security_group_id            = aws_security_group.tasks.id
+  referenced_security_group_id = aws_security_group.tasks.id
   from_port                    = tonumber(each.key)
   to_port                      = tonumber(each.key)
   ip_protocol                  = "tcp"
@@ -199,7 +256,7 @@ resource "aws_lb" "this" {
 
 resource "aws_lb_target_group" "service" {
   #checkov:skip=CKV_AWS_378:TLS terminates at the ALB; ALB -> task traffic stays inside the VPC
-  for_each             = var.services
+  for_each             = local.alb_services
   port                 = each.value.container_port
   protocol             = "HTTP"
   target_type          = "ip"
@@ -207,6 +264,7 @@ resource "aws_lb_target_group" "service" {
   deregistration_delay = each.value.deregistration_delay
 
   health_check {
+    port                = each.value.health_check_port == null ? "traffic-port" : tostring(each.value.health_check_port)
     path                = each.value.health_check_path
     matcher             = each.value.health_check_matcher
     interval            = 15
@@ -230,7 +288,8 @@ resource "aws_lb_listener" "http" {
   protocol          = "HTTP"
 
   default_action {
-    type = local.https ? "redirect" : "fixed-response"
+    type             = local.https ? "redirect" : (local.gateway ? "forward" : "fixed-response")
+    target_group_arn = !local.https && local.gateway ? aws_lb_target_group.service[var.edge.gateway_service].arn : null
 
     dynamic "redirect" {
       for_each = local.https ? [1] : []
@@ -242,7 +301,7 @@ resource "aws_lb_listener" "http" {
     }
 
     dynamic "fixed_response" {
-      for_each = local.https ? [] : [1]
+      for_each = !local.https && !local.gateway ? [1] : []
       content {
         content_type = "text/plain"
         message_body = "not found"
@@ -262,17 +321,22 @@ resource "aws_lb_listener" "https" {
   certificate_arn   = var.certificate_arn
 
   default_action {
-    type = "fixed-response"
-    fixed_response {
-      content_type = "text/plain"
-      message_body = "not found"
-      status_code  = "404"
+    type             = local.gateway ? "forward" : "fixed-response"
+    target_group_arn = local.gateway ? aws_lb_target_group.service[var.edge.gateway_service].arn : null
+
+    dynamic "fixed_response" {
+      for_each = local.gateway ? [] : [1]
+      content {
+        content_type = "text/plain"
+        message_body = "not found"
+        status_code  = "404"
+      }
     }
   }
 }
 
 resource "aws_lb_listener_rule" "service" {
-  for_each     = var.services
+  for_each     = local.rule_services
   listener_arn = local.https ? aws_lb_listener.https[0].arn : aws_lb_listener.http.arn
   priority     = each.value.listener_priority
 
@@ -298,6 +362,35 @@ resource "aws_lb_listener_rule" "service" {
       }
     }
   }
+}
+
+# ------------------------------------------------------------------ service discovery (Cloud Map)
+# <service>.<namespace> A records with the task IPs; Kong (and anything else in
+# the VPC) reaches FE/BE by name, no load balancer in between.
+resource "aws_service_discovery_private_dns_namespace" "this" {
+  name        = var.service_discovery_ns
+  description = "ECS services of ${var.name}"
+  vpc         = var.vpc_id
+  tags        = var.tags
+}
+
+resource "aws_service_discovery_service" "service" {
+  for_each = var.services
+  name     = each.key
+
+  dns_config {
+    namespace_id   = aws_service_discovery_private_dns_namespace.this.id
+    routing_policy = "MULTIVALUE"
+    dns_records {
+      type = "A"
+      ttl  = 10
+    }
+  }
+
+  # ECS reports task health; unhealthy/stopped tasks drop out of DNS.
+  health_check_custom_config {}
+
+  tags = var.tags
 }
 
 # ------------------------------------------------------------------ tasks + services
@@ -326,6 +419,10 @@ resource "aws_ecs_task_definition" "service" {
         portMappings = [{ containerPort = each.value.container_port, protocol = "tcp" }]
         environment  = [for k, v in each.value.environment : { name = k, value = v }]
         secrets      = [for k, v in each.value.secret_arns : { name = k, valueFrom = v }]
+        environmentFiles = each.value.env_file ? [{
+          type  = "s3"
+          value = "${module.env_bucket[0].arn}/${each.key}.env"
+        }] : []
         logConfiguration = {
           logDriver = "awslogs"
           options = {
@@ -348,7 +445,7 @@ resource "aws_ecs_service" "service" {
   cluster                            = aws_ecs_cluster.this.id
   task_definition                    = aws_ecs_task_definition.service[each.key].arn
   desired_count                      = each.value.min_count
-  health_check_grace_period_seconds  = each.value.health_check_grace_period
+  health_check_grace_period_seconds  = contains(keys(local.alb_services), each.key) ? each.value.health_check_grace_period : null
   enable_execute_command             = each.value.enable_execute_command
   propagate_tags                     = "SERVICE"
   deployment_minimum_healthy_percent = 100
@@ -373,10 +470,17 @@ resource "aws_ecs_service" "service" {
     assign_public_ip = var.assign_public_ip
   }
 
-  load_balancer {
-    target_group_arn = aws_lb_target_group.service[each.key].arn
-    container_name   = each.key
-    container_port   = each.value.container_port
+  dynamic "load_balancer" {
+    for_each = contains(keys(local.alb_services), each.key) ? [1] : []
+    content {
+      target_group_arn = aws_lb_target_group.service[each.key].arn
+      container_name   = each.key
+      container_port   = each.value.container_port
+    }
+  }
+
+  service_registries {
+    registry_arn = aws_service_discovery_service.service[each.key].arn
   }
 
   deployment_circuit_breaker {
@@ -391,7 +495,7 @@ resource "aws_ecs_service" "service" {
     ignore_changes = [desired_count]
   }
 
-  depends_on = [aws_lb_listener_rule.service, aws_ecs_cluster_capacity_providers.this]
+  depends_on = [aws_lb_listener.http, aws_lb_listener.https, aws_lb_listener_rule.service, aws_ecs_cluster_capacity_providers.this]
 }
 
 # ------------------------------------------------------------------ autoscaling

@@ -14,6 +14,34 @@ locals {
   ecr_registry = "${local.account_id}.dkr.ecr.${var.region}.amazonaws.com"
   tags         = merge(var.tags, { Region = var.region })
 
+  gateway = var.ecs.edge.mode == "gateway" ? var.ecs.edge.gateway_service : null
+
+  # Kong DB-less config (format 3.0) for this region: upstreams resolve to the
+  # ECS service's Cloud Map name or the k3s server's NodePort.
+  kong_config = jsonencode({
+    _format_version = "3.0"
+    services = [
+      for name, r in var.gateway_routes : {
+        name = name
+        url = (
+          startswith(r.upstream, "ecs:")
+          ? "http://${trimprefix(r.upstream, "ecs:")}.${var.ecs.service_discovery_namespace}:${var.ecs_services[trimprefix(r.upstream, "ecs:")].container_port}"
+          : "http://${module.k3s.server_fqdn}:${trimprefix(r.upstream, "k3s:")}"
+        )
+        connect_timeout = 5000
+        read_timeout    = r.read_timeout_ms
+        write_timeout   = r.read_timeout_ms
+        routes = [{
+          name          = name
+          hosts         = r.hosts
+          paths         = r.paths
+          strip_path    = r.strip_path
+          preserve_host = true
+        }]
+      }
+    ]
+  })
+
   # Resolve images (ECR repo name -> regional URI) and secrets (SSM name -> ARN) per region.
   ecs_services = {
     for name, s in var.ecs_services : name => {
@@ -41,7 +69,12 @@ locals {
       host_headers              = s.host_headers
       path_patterns             = s.path_patterns
       listener_priority         = s.listener_priority
-      environment               = merge({ AWS_REGION = var.region, DEPLOY_REGION = var.region }, s.environment)
+      health_check_port         = s.health_check_port
+      environment = merge(
+        { AWS_REGION = var.region, DEPLOY_REGION = var.region },
+        s.environment,
+        name == local.gateway ? { KONG_DECLARATIVE_CONFIG_STRING = local.kong_config } : {},
+      )
       secret_arns = {
         for env_name, param in s.secrets :
         env_name => "arn:aws:ssm:${var.region}:${local.account_id}:parameter${param}"
@@ -50,6 +83,7 @@ locals {
       deregistration_delay   = s.deregistration_delay
       enable_execute_command = s.enable_execute_command
       task_role_policy_arns  = s.task_role_policy_arns
+      env_file               = s.env_file
     }
   }
 }
@@ -81,6 +115,8 @@ module "ecs" {
   alb_idle_timeout        = var.ecs.alb_idle_timeout
   alb_deletion_protection = var.ecs.alb_deletion_protection
   ssl_policy              = var.ecs.ssl_policy
+  edge                    = var.ecs.edge
+  service_discovery_ns    = var.ecs.service_discovery_namespace
   certificate_arn         = var.certificate_arn
   ssm_parameter_prefix    = var.ssm_parameter_prefix
   schedule                = var.ecs_schedule

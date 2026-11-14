@@ -1,0 +1,29 @@
+{{- range .Values.workers }}
+{{- $name := printf "%s-%s" (include "xs.name" $) (required "workers[].name is required" .name) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "xs.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ .name }}
+spec:
+  replicas: {{ .replicas | default 1 }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "xs.name" $ }}
+      app.kubernetes.io/component: {{ .name }}
+  template:
+    metadata:
+      labels:
+        {{- include "xs.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: {{ .name }}
+    spec:
+      {{- include "xs.podExtras" $ | nindent 6 }}
+      containers:
+        - name: {{ .name }}
+          {{- include "xs.container" (dict "root" $ "c" (dict "command" (required "workers[].command is required" .command) "args" .args "resources" (.resources | default $.Values.resources))) | nindent 10 }}
+{{- end }}

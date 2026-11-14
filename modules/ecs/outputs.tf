@@ -32,3 +32,13 @@ output "task_role_arns" {
   description = "IAM task role ARN per service (attach app permissions here)."
   value       = { for k, v in aws_iam_role.task : k => v.arn }
 }
+
+output "env_bucket" {
+  description = "Per-region bucket holding <service>.env files (null if no service uses env_file)."
+  value       = one(module.env_bucket[*].id)
+}
+
+output "service_discovery_namespace" {
+  description = "Cloud Map namespace name."
+  value       = aws_service_discovery_private_dns_namespace.this.name
+}

@@ -157,8 +157,55 @@ variable "ecs" {
     alb_idle_timeout        = optional(number, 60)
     alb_deletion_protection = optional(bool, false)
     ssl_policy              = optional(string, "ELBSecurityPolicy-TLS13-1-2-2021-06")
+
+    # Edge routing. "alb": the ALB routes each ECS service by host/path rule.
+    # "gateway": the ALB sends everything to one ECS service (Kong), which routes
+    # by var.gateway_routes to ECS services (Cloud Map DNS) and k3s NodePorts.
+    edge = optional(object({
+      mode            = optional(string, "alb")
+      gateway_service = optional(string, "kong") # key in ecs_services
+    }), {})
+
+    # Private DNS namespace (Cloud Map) every ECS service registers in:
+    # <service>.<namespace>, e.g. backend.ecs.internal. Same name in every region.
+    service_discovery_namespace = optional(string, "ecs.internal")
   })
   default = {}
+
+  validation {
+    condition     = contains(["alb", "gateway"], var.ecs.edge.mode)
+    error_message = "ecs.edge.mode must be \"alb\" or \"gateway\"."
+  }
+}
+
+# ---------------------------------------------------------------- gateway (Kong) routes
+variable "gateway_routes" {
+  description = <<-EOT
+    Kong routes (ecs.edge.mode = "gateway"), rendered into Kong's DB-less config per region.
+    upstream: "ecs:<service>"   -> http://<service>.<cloud map namespace>:<container_port>
+              "k3s:<nodeport>"  -> http://server.<name>.k3s.internal:<nodeport>
+  EOT
+  type = map(object({
+    hosts           = list(string)
+    paths           = optional(list(string), ["/"])
+    upstream        = string
+    strip_path      = optional(bool, false)
+    read_timeout_ms = optional(number, 120000)
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for r in var.gateway_routes : can(regex("^(ecs:[a-z0-9-]+|k3s:3[0-2][0-9]{3})$", r.upstream))])
+    error_message = "gateway_routes[*].upstream must be \"ecs:<service>\" or \"k3s:<nodeport 30000-32767>\"."
+  }
+  validation {
+    condition     = alltrue([for r in var.gateway_routes : length(r.hosts) > 0])
+    error_message = "Each gateway route needs at least one host."
+  }
+  validation {
+    condition     = alltrue([for r in var.gateway_routes : !startswith(r.upstream, "ecs:") || contains(keys(var.ecs_services), trimprefix(r.upstream, "ecs:"))])
+    error_message = "gateway_routes: \"ecs:<service>\" must name a key of ecs_services."
+  }
 }
 
 variable "ecs_services" {
@@ -188,6 +235,7 @@ variable "ecs_services" {
     scale_out_cooldown = optional(number, 60)
 
     health_check_path         = optional(string, "/")
+    health_check_port         = optional(number) # null = the container port
     health_check_matcher      = optional(string, "200-399")
     health_check_grace_period = optional(number, 60)
 
@@ -197,6 +245,7 @@ variable "ecs_services" {
 
     environment            = optional(map(string), {})
     secrets                = optional(map(string), {}) # ENV_NAME => SSM parameter name (must exist in every enabled region)
+    env_file               = optional(bool, false)     # load s3://<name>-env-<account>/<service>.env (per-region bucket)
     stop_timeout           = optional(number, 120)
     deregistration_delay   = optional(number, 30)
     enable_execute_command = optional(bool, true)
@@ -213,8 +262,12 @@ variable "ecs_services" {
     error_message = "Do not deploy \"latest\": use a unique release tag or git SHA (ECR tags are immutable)."
   }
   validation {
-    condition     = alltrue([for s in var.ecs_services : length(s.host_headers) + length(s.path_patterns) > 0])
-    error_message = "Each ECS service needs at least one of host_headers / path_patterns for its ALB rule."
+    condition     = var.ecs.edge.mode != "gateway" || contains(keys(var.ecs_services), var.ecs.edge.gateway_service)
+    error_message = "ecs.edge.gateway_service must be a key of ecs_services."
+  }
+  validation {
+    condition     = var.ecs.edge.mode == "gateway" || alltrue([for s in var.ecs_services : length(s.host_headers) + length(s.path_patterns) > 0])
+    error_message = "With ecs.edge.mode = \"alb\", each ECS service needs at least one of host_headers / path_patterns for its ALB rule."
   }
   validation {
     condition     = alltrue([for s in var.ecs_services : s.spot_weight == 0 || s.cpu_architecture == "X86_64"])

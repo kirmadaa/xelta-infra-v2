@@ -1,13 +1,15 @@
 # Xelta infrastructure (Terraform)
 
-Per region (Mumbai `ap-south-1`, Paris `eu-west-3`, N. Virginia `us-east-1`; Frankfurt `eu-central-1` is supported but being retired in prod):
+Per region (Mumbai `ap-south-1`, Paris `eu-west-3`, N. Virginia `us-east-1`; Frankfurt `eu-central-1` is still supported but not used in prod):
 
 | Layer | What runs | Capacity |
 |---|---|---|
-| **ECS Fargate** | Frontend + backend behind an ALB | First task On-Demand, then 20% OD / 80% Spot. Min 2 tasks. Scales at 80% CPU |
+| **ALB → Kong (ECS)** | Single entry point: the ALB forwards everything to Kong, which routes by host (`gateway_routes`) | Fargate, min 2 tasks (both On-Demand), multi-AZ, scales at 70% CPU. DB-less |
+| **ECS Fargate** | Frontend + backend, reached by Kong through Cloud Map (`frontend.ecs.internal`, `backend.ecs.internal`) | First task On-Demand, then 20% OD / 80% Spot. Min 2 tasks. Scales at 80% CPU |
 | **k3s server** | 1 node: control plane **and** workloads | On-Demand, ASG min=max=1 (self-healing). State on a persistent EBS volume with daily snapshots |
 | **k3s agents** | Extra nodes, added only under load | ASG min 0, **50% Spot**, scaled by cluster-autoscaler |
-| **ECR** | The region's own image repositories | No cross-region replication; push to each region |
+| **Valkey** | Queues (BullMQ, Celery, RQ) and cache, on the k3s server node | AOF on its persistent EBS volume |
+| **ECR** | The region's own image repositories | No cross-region replication; `build-image` pushes to each region |
 
 **Machines:** memory-optimised Graviton4 (`r8g`, 8 GiB per vCPU) with `r7g`/`r8gd`/`r7gd` of the same shape as Spot fallbacks. Every region in an env uses **identical** instance types: they're set once in `k3s` and can't be overridden per region.
 
@@ -17,19 +19,22 @@ Per region (Mumbai `ap-south-1`, Paris `eu-west-3`, N. Virginia `us-east-1`; Fra
 | prep (Mumbai only) | r8g.large (2 vCPU / 16 GiB) | same family .large, max 3 |
 | prod (3 regions) | r8g.large (2 vCPU / 16 GiB), sized for the current 8-vCPU quota | same family .large, max 6 |
 
-**Not managed here:** Cloudflare, MongoDB Atlas, databases (Postgres/Redis). Private subnets and optional VPC peering exist so you can attach your DBs.
+**Not managed here:** Cloudflare, MongoDB Atlas, Postgres. Private subnets and optional VPC peering exist so you can attach your DBs.
 
 ## Layout
 
 ```
-.github/workflows/  terraform-ci (PR checks + plans), terraform-deploy (apply), bootstrap-state
-scripts/            bootstrap-state.sh: S3 state bucket (once per AWS account)
+.github/workflows/  terraform-ci (PR checks + plans), terraform-deploy (apply), bootstrap-state,
+                    build-image (service image -> every region's ECR), k8s-deploy (k3s), ops-status
+scripts/            bootstrap-state.sh: S3 state bucket; k8s-render.sh: render k8s/ for a region
+k8s/                Valkey, the xelta-service Helm chart, per-app values (see k8s/README.md)
 live/               the root module (one copy for all envs)
 envs/<env>/         backend.hcl + terraform.tfvars  (dev | prep | prod)
 modules/network     VPC, subnets, optional NAT, S3 endpoint, flow logs, default-SG lockdown
-modules/ecs         cluster, ALB, Fargate services, autoscaling
+modules/ecs         cluster, ALB (per-service rules or -> gateway), Fargate services, Cloud Map, env-file bucket, autoscaling
 modules/k3s         server/agent ASGs, IAM, bootstrap scripts, autoscaler, spot handler
 modules/region      network + ecr + ecs + k3s for one region
+modules/private-bucket  hardened private S3 bucket (env files, k3s manifests)
 ```
 
 ## Deploying (GitHub Actions)
@@ -38,6 +43,8 @@ modules/region      network + ecr + ecs + k3s for one region
 
 1. **Repository secrets** (Settings → Secrets and variables → Actions):
    `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. Use a dedicated IAM user for CI only.
+   `SERVICE_REPOS_TOKEN` (for `build-image`): fine-grained PAT, read-only **Contents** on the
+   `matchbest-group` service repos.
    For separate AWS accounts per env, add the same two secrets on each GitHub Environment instead (they override the repo-level ones for deploys).
 2. **GitHub Environments** (Settings → Environments): create `dev`, `prep`, `prod`.
    Add **required reviewers** to `prep` and `prod` so every apply waits for approval.
@@ -122,7 +129,8 @@ Node labels for scheduling: `role=server|agent`, `lifecycle=on-demand|spot`, `to
 - **Bootstrap log** on any node: `/var/log/k3s-bootstrap.log`.
 - **Replacing the server:** terminate the instance. The ASG launches a new one, which re-attaches the data volume, updates `server.<cluster>.k3s.internal`, and agents reconnect. The volume is AZ-bound, so the server always stays in the first AZ.
 - **ECR:** every enabled region gets its own repos (`ecr.repositories`), with no replication. Tags are **immutable**: service CI pushes a unique tag (release or git SHA) to every region's registry (`<account>.dkr.ecr.<region>.amazonaws.com/<repo>`), and you deploy it by setting `image_tag` in tfvars. Repo names are per account+region: if envs share an account, enable ECR in one env, or give each env a `repository_prefix` such as `"prep/"`. k3s nodes pull through the kubelet `ecr-credential-provider` (installed automatically).
-- **App secrets:** `ecs_services.<svc>.secrets = { ENV = "/xelta/prod/..." }` reads SSM parameters. Create them in **every** enabled region; the ECS execution role can read `/<project>/<env>/*`.
+- **App secrets (ECS):** with `env_file = true` a service loads `s3://<name>-env-<account>/<service>.env` in each region (see `k8s/README.md`). Individual SSM parameters also work: `ecs_services.<svc>.secrets = { ENV = "/xelta/prod/..." }` (the execution role can read `/<project>/<env>/*`).
+- **App secrets (k3s):** a Kubernetes Secret `<app>-env` per app in namespace `apps` (see `k8s/README.md`).
 - **Fargate Spot is x86_64 only.** Validation stops you from combining Spot with ARM64. k3s nodes default to Graviton (`arm64`), so build multi-arch images for k3s services.
 - **HTTPS:** set `regions.<r>.certificate_arn` (ACM in that region, e.g. an imported Cloudflare origin cert). Without it the ALB serves HTTP only. To accept traffic only from Cloudflare, put Cloudflare's IP ranges in `ecs.alb_ingress_cidrs`.
 - **VPC flow logs:** on by default (rejected traffic, 14 days). Prod logs all traffic for 30 days (`network.flow_logs`).

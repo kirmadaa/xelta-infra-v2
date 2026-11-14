@@ -79,6 +79,26 @@ variable "ssl_policy" {
   }
 }
 
+variable "edge" {
+  description = "Edge routing: mode \"alb\" (per-service ALB rules) or \"gateway\" (ALB default -> gateway_service, e.g. Kong)."
+  type = object({
+    mode            = string
+    gateway_service = string
+  })
+  default = { mode = "alb", gateway_service = "kong" }
+
+  validation {
+    condition     = contains(["alb", "gateway"], var.edge.mode)
+    error_message = "edge.mode must be \"alb\" or \"gateway\"."
+  }
+}
+
+variable "service_discovery_ns" {
+  description = "Cloud Map private DNS namespace for ECS services (<service>.<namespace>)."
+  type        = string
+  default     = "ecs.internal"
+}
+
 variable "ssm_parameter_prefix" {
   description = "Execution role may read SSM params under this path (e.g. /xelta/prod)."
   type        = string
@@ -119,6 +139,7 @@ variable "services" {
     scale_in_cooldown         = number
     scale_out_cooldown        = number
     health_check_path         = string
+    health_check_port         = number
     health_check_matcher      = string
     health_check_grace_period = number
     host_headers              = list(string)
@@ -130,6 +151,7 @@ variable "services" {
     deregistration_delay      = number
     enable_execute_command    = bool
     task_role_policy_arns     = list(string)
+    env_file                  = bool
   }))
 }
 

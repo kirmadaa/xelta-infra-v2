@@ -68,6 +68,7 @@ module "ap_south_1" {
   ecr                  = var.ecr
   ecs_services         = local.cfg["ap-south-1"].ecs_services
   k3s                  = local.cfg["ap-south-1"].k3s
+  gateway_routes       = var.gateway_routes
 }
 
 # ------------------------------------------------------------------ Frankfurt (being retired; kept so its resources can be destroyed)
@@ -91,6 +92,7 @@ module "eu_central_1" {
   ecr                  = var.ecr
   ecs_services         = local.cfg["eu-central-1"].ecs_services
   k3s                  = local.cfg["eu-central-1"].k3s
+  gateway_routes       = var.gateway_routes
 }
 
 # ------------------------------------------------------------------ Paris
@@ -114,6 +116,7 @@ module "eu_west_3" {
   ecr                  = var.ecr
   ecs_services         = local.cfg["eu-west-3"].ecs_services
   k3s                  = local.cfg["eu-west-3"].k3s
+  gateway_routes       = var.gateway_routes
 }
 
 # ------------------------------------------------------------------ N. Virginia
@@ -137,4 +140,5 @@ module "us_east_1" {
   ecr                  = var.ecr
   ecs_services         = local.cfg["us-east-1"].ecs_services
   k3s                  = local.cfg["us-east-1"].k3s
+  gateway_routes       = var.gateway_routes
 }

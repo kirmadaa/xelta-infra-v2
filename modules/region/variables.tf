@@ -77,6 +77,11 @@ variable "ecs" {
     alb_idle_timeout        = number
     alb_deletion_protection = bool
     ssl_policy              = string
+    edge = object({
+      mode            = string
+      gateway_service = string
+    })
+    service_discovery_namespace = string
   })
 }
 
@@ -101,6 +106,7 @@ variable "ecs_services" {
     scale_in_cooldown         = number
     scale_out_cooldown        = number
     health_check_path         = string
+    health_check_port         = number
     health_check_matcher      = string
     health_check_grace_period = number
     host_headers              = list(string)
@@ -112,7 +118,20 @@ variable "ecs_services" {
     deregistration_delay      = number
     enable_execute_command    = bool
     task_role_policy_arns     = list(string)
+    env_file                  = bool
   }))
+}
+
+variable "gateway_routes" {
+  description = "Kong routes (see live/variables.tf); rendered into the gateway service's config."
+  type = map(object({
+    hosts           = list(string)
+    paths           = list(string)
+    upstream        = string
+    strip_path      = bool
+    read_timeout_ms = number
+  }))
+  default = {}
 }
 
 variable "ecr" {

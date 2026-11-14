@@ -1,0 +1,48 @@
+# xelta-view (FastAPI agent, port 8000, GET /health). Source: matchbest-group/xelta-view
+image:
+  repository: xelta-view
+
+containerPort: 8000
+
+# Created by you in each region (namespace "apps"), from the service's prod .env:
+#   kubectl -n apps create secret generic xelta-view-env --from-env-file=.env.prod
+# Inside k3s, point the queue at the regional Valkey:
+#   REDIS_URL=redis://default:<valkey password>@valkey.platform.svc.cluster.local:6379/0
+envFromSecret: xelta-view-env
+
+# Optional GCP service-account file (compose mounted ./xelta-gcp.json):
+#   kubectl -n apps create secret generic xelta-view-gcp --from-file=xelta-gcp.json
+secretFiles:
+  - { secret: xelta-view-gcp, key: xelta-gcp.json, mountPath: /var/secrets/gcp, optional: true }
+env:
+  GOOGLE_APPLICATION_CREDENTIALS: /var/secrets/gcp/xelta-gcp.json
+
+# ffmpeg / MoviePy / tesseract work: memory-heavy.
+resources:
+  requests: { cpu: 500m, memory: 1Gi }
+  limits: { memory: 3Gi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
+
+probes:
+  path: /health
+  initialDelaySeconds: 40 # matches the Dockerfile HEALTHCHECK start period
+
+# Kong (ECS) -> server.<name>.k3s.internal:30081 (gateway_routes "xelta-view" in tfvars).
+service:
+  nodePort: 30081
+
+# The image already runs as its own non-root user (USER appuser, name not uid),
+# so runAsNonRoot can't be verified by the kubelet; keep the rest of the hardening.
+podSecurityContext:
+  runAsNonRoot: null # null removes the chart default
+  seccompProfile:
+    type: RuntimeDefault
+
+# Prod today runs only the API container (the compose "worker" is a placeholder).
+workers: []

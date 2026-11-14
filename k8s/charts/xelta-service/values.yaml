@@ -1,0 +1,72 @@
+# Defaults for every Xelta service. Per app: k8s/apps/<app>/values.yaml,
+# per env: k8s/apps/<app>/values-<env>.yaml. image.registry is set at render time
+# to this region's ECR (<account>.dkr.ecr.<region>.amazonaws.com).
+
+image:
+  registry: ""
+  repository: ""   # ECR repository name, e.g. xelta-view
+  tag: ""          # unique, immutable tag (git SHA); required
+  pullPolicy: IfNotPresent
+
+command: []
+args: []
+containerPort: 8000
+
+# Secret with the app's environment (KEY=VALUE), created by you:
+#   kubectl -n <namespace> create secret generic <app>-env --from-env-file=.env
+# Empty string = <release>-env. Set to null to not use one.
+envFromSecret: ""
+env: {}            # plain, non-secret variables
+
+# Files from Secrets, e.g. a GCP service-account JSON:
+#   - { secret: xelta-view-gcp, key: xelta-gcp.json, mountPath: /var/secrets/gcp, optional: true }
+secretFiles: []
+
+replicas: 1        # used only when autoscaling is disabled
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: null
+
+resources:
+  requests: { cpu: 250m, memory: 512Mi }
+  limits: { memory: 1Gi }
+
+probes:
+  enabled: true
+  path: /health
+  initialDelaySeconds: 15
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+terminationGracePeriodSeconds: 60
+
+# Kong runs on ECS and reaches k3s services through a fixed NodePort on the k3s
+# server (gateway_routes upstream "k3s:<nodePort>" in tfvars). null = ClusterIP only
+# (internal service). Allocations: k8s/README.md.
+service:
+  port: 80
+  nodePort: null
+
+pdb:
+  enabled: true
+  maxUnavailable: 1
+
+# Extra Deployments sharing the image and environment (queue workers):
+#   - { name: worker, command: ["rq", "worker", "default"], replicas: 1, resources: {...} }
+workers: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities: { drop: ["ALL"] }
