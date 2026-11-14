@@ -41,6 +41,20 @@ jobs:
           esac
           echo "NAME=xelta-${ENVIRONMENT}-${short}" >> "$GITHUB_ENV"
 
+      - name: EC2 quota and usage (whole region, not just this stack)
+        run: |
+          echo "On-Demand Standard vCPU quota (L-1216C47A):"
+          aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A \
+            --query 'Quota.Value' --output text || true
+          echo "Spot Standard vCPU quota (L-34B43A08):"
+          aws service-quotas get-service-quota --service-code ec2 --quota-code L-34B43A08 \
+            --query 'Quota.Value' --output text || true
+          echo "Running/pending instances in $AWS_REGION:"
+          # shellcheck disable=SC2016 # backticks are JMESPath literals, not shell
+          aws ec2 describe-instances --filters Name=instance-state-name,Values=running,pending \
+            --query 'Reservations[].Instances[].[InstanceId, InstanceType, InstanceLifecycle || `on-demand`, CpuOptions.CoreCount, CpuOptions.ThreadsPerCore, Tags[?Key==`Name`].Value | [0]]' \
+            --output table
+
       - name: ECS services
         run: |
           aws ecs describe-services --cluster "$NAME" \
