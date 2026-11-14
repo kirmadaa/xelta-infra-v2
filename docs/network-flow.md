@@ -16,6 +16,7 @@ flowchart TB
 
     subgraph AWS["AWS account — production"]
       direction TB
+      REGISTRY["Regional Amazon ECR repositories\\nMumbai · Frankfurt · N. Virginia\\nNo cross-region replication"]
 
       subgraph R1["Mumbai — ap-south-1 | VPC 10.10.0.0/16"]
         direction TB
@@ -25,6 +26,7 @@ flowchart TB
           E1["ECS Fargate tasks\nFrontend :3000 · Backend :5000\nPublic workload subnets + public IPs"]
           K1["k3s nodes\n1 On-Demand server + 0–10 agents\nPublic workload subnets + public IPs\nAPI :6443 not open to public CIDRs by default"]
           P1["Private subnets\nAvailable for manually managed DBs\nNo database provisioned"]
+          ECR1["Mumbai ECR repositories"]
           S1["S3 Gateway VPC Endpoint"]
           CW1["CloudWatch Logs\n30-day retention"]
           SSM1["Regional SSM Parameter Store\nECS execution role reads configured secrets"]
@@ -32,6 +34,8 @@ flowchart TB
           A1 -->|"HTTP host/path listener rules → target groups"| E1
           E1 <-->|"TCP service ports allowed by SG rules"| K1
           A1 -.->|"SG permits NodePorts :30000–32767\nNo k3s ALB listener/target in this repo"| K1
+          ECR1 -->|"Image pulls by ECS / k3s"| E1
+          ECR1 -->|"Image pulls by ECS / k3s"| K1
           E1 --> CW1
           E1 --> SSM1
           K1 --> SSM1
@@ -49,10 +53,13 @@ flowchart TB
         E2["ECS Fargate tasks\nFrontend :3000 · Backend :5000\nPublic workload subnets + public IPs"]
         K2["k3s server + autoscaled agents\nPublic workload subnets + public IPs"]
         P2["Private subnets\nAvailable for manually managed DBs"]
+        ECR2["Frankfurt ECR repositories"]
         S2["S3 Gateway VPC Endpoint"]
         IGW2["Internet Gateway"]
         A2 -->|"HTTP listener → target groups"| E2
         E2 <-->|"TCP service ports allowed by SG rules"| K2
+        ECR2 -->|"Regional image pulls"| E2
+        ECR2 -->|"Regional image pulls"| K2
         A2 -.->|"NodePorts :30000–32767 allowed by SG only"| K2
         E2 --> IGW2
         K2 --> IGW2
@@ -64,10 +71,13 @@ flowchart TB
         E3["ECS Fargate tasks\nFrontend :3000 · Backend :5000\nPublic workload subnets + public IPs"]
         K3["k3s server + autoscaled agents\nPublic workload subnets + public IPs"]
         P3["Private subnets\nAvailable for manually managed DBs"]
+        ECR3["N. Virginia ECR repositories"]
         S3["S3 Gateway VPC Endpoint"]
         IGW3["Internet Gateway"]
         A3 -->|"HTTP listener → target groups"| E3
         E3 <-->|"TCP service ports allowed by SG rules"| K3
+        ECR3 -->|"Regional image pulls"| E3
+        ECR3 -->|"Regional image pulls"| K3
         A3 -.->|"NodePorts :30000–32767 allowed by SG only"| K3
         E3 --> IGW3
         K3 --> IGW3
@@ -116,6 +126,8 @@ flowchart TB
 - **Important: production ECS tasks and k3s nodes are placed in public subnets, not private subnets.** The network module returns public subnet IDs as `workload_subnet_ids` when NAT is disabled and sets `assign_public_ip = true`. This means workload ENIs receive public IP addressing; security groups remain the inbound control.
 - Private subnets are created but are not used for ECS or k3s in this production configuration. They can host manually managed databases if route/security requirements are configured.
 - An S3 Gateway VPC Endpoint is enabled by default and associated with public and private route tables.
+- Each enabled region creates its own ECR repositories. ECR cross-region replication is not configured; CI/CD must push each image to all enabled regional registries. ECS and k3s pull from their local region's registry.
+- No ECR API or ECR Docker registry interface VPC endpoints are created in this repository. ECR registry/API access therefore relies on the configured public egress path; S3 image layers can use the S3 Gateway Endpoint where applicable.
 - k3s API ingress defaults to an empty public CIDR allow-list; node-to-node traffic is allowed within the cluster security group. Use SSM Session Manager and port forwarding for administration as documented in README.
 
 ## Regional capacity (production tfvars)
@@ -144,6 +156,7 @@ This diagram describes Terraform intent. Compare it with deployed Terraform stat
 - Configure Cloudflare DNS/origin settings and origin TLS outside this repository; consider authenticated origin pulls or an equivalent origin-verification control.
 - Set an ACM certificate ARN in **each enabled region** and verify HTTP-to-HTTPS redirect behavior. Current production tfvars leave certificates unset.
 - Replace the placeholder hostnames `app.example.com` and `api.example.com` with actual application hostnames.
+- Ensure CI/CD publishes each image to every enabled region's ECR registry; there is no cross-region ECR replication.
 - Reassess public IP assignment and public-subnet placement for ECS and k3s. A no-NAT design currently puts workloads in public subnets with public IPs; consider VPC endpoints and a controlled egress design if private workloads are the security objective.
 - Add and validate DB security-group rules, route entries, database HA/replication, and application failover separately; none are provisioned here.
 - Add ALB listener rules/target groups if ALB-to-k3s NodePort exposure is intended.
