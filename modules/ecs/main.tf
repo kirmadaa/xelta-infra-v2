@@ -222,7 +222,7 @@ resource "aws_vpc_security_group_ingress_rule" "tasks_from_alb" {
 
 # Task -> task (the gateway reaching FE/BE through Cloud Map).
 resource "aws_vpc_security_group_ingress_rule" "tasks_from_tasks" {
-  description                  = "Container port from other ECS tasks (gateway -> services)"
+  description                  = "Container port from other ECS tasks (gateway to services)"
   for_each                     = local.gateway ? toset([for k, v in var.services : tostring(v.container_port) if k != var.edge.gateway_service]) : toset([])
   security_group_id            = aws_security_group.tasks.id
   referenced_security_group_id = aws_security_group.tasks.id
