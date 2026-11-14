@@ -15,7 +15,7 @@ Per region (Mumbai `ap-south-1`, Frankfurt `eu-central-1`, N. Virginia `us-east-
 |---|---|---|
 | dev | r8g.large (2 vCPU / 16 GiB) | r8g/r7g/r8gd/r7gd .large, max 2 |
 | prep | r8g.xlarge (4 vCPU / 32 GiB) | same family .xlarge, max 3 |
-| prod | r8g.2xlarge (8 vCPU / 64 GiB) | same family .2xlarge, max 10 |
+| prod | r8g.xlarge (4 vCPU / 32 GiB) | same family .xlarge, max 10 |
 
 **Not managed here:** Cloudflare, MongoDB Atlas, databases (Postgres/Redis). Private subnets and optional VPC peering exist so you can attach your DBs.
 

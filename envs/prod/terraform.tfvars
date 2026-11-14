@@ -96,11 +96,11 @@ ecs_services = {
 # ---------------------------------------------------------------- k3s: everything else
 k3s = {
   arch = "arm64"
-  # Identical machines in all 3 regions. r8g = Graviton4, memory-optimised (8 vCPU / 64 GiB).
-  server_instance_type  = "r8g.2xlarge" # the 1 always-on node per region (control plane + workloads)
+  # Identical machines in all 3 regions. r8g = Graviton4, memory-optimised (4 vCPU / 32 GiB).
+  server_instance_type  = "r8g.xlarge" # the 1 always-on node per region (control plane + workloads)
   server_data_volume_gb = 100
 
-  agent_instance_types           = ["r8g.2xlarge", "r7g.2xlarge", "r8gd.2xlarge", "r7gd.2xlarge"] # all 8 vCPU / 64 GiB
+  agent_instance_types           = ["r8g.xlarge", "r7g.xlarge", "r8gd.xlarge", "r7gd.xlarge"] # all 4 vCPU / 32 GiB
   agent_min                      = 0
   agent_max                      = 10
   agent_on_demand_base           = 0
