@@ -1,5 +1,5 @@
 # =====================================================================
-# DEV: Mumbai only, smallest sizes, mostly Spot, off outside office hours.
+# DEV: single region (Mumbai), smallest sizes, mostly Spot, off outside office hours.
 # =====================================================================
 project     = "xelta"
 environment = "dev"
@@ -8,14 +8,6 @@ environment = "dev"
 regions = {
   "ap-south-1" = {
     vpc_cidr = "10.210.0.0/16"
-  }
-  "eu-central-1" = {
-    enabled  = false
-    vpc_cidr = "10.220.0.0/16"
-  }
-  "us-east-1" = {
-    enabled  = false
-    vpc_cidr = "10.230.0.0/16"
   }
 }
 
@@ -68,12 +60,12 @@ ecs_services = {
 
 k3s = {
   arch                  = "arm64"
-  server_instance_type  = "r8g.large" # 2 vCPU / 16 GiB
+  server_instance_type  = "r8g.medium" # 1 vCPU / 8 GiB
   server_data_volume_gb = 30
 
-  agent_instance_types = ["r8g.large", "r7g.large", "r8gd.large", "r7gd.large"]
+  agent_instance_types = ["r8g.medium", "r7g.medium", "r8gd.medium", "r7gd.medium"]
   agent_min            = 0
-  agent_max            = 2
+  agent_max            = 3 # 8 GiB nodes: allow one more than before
 }
 
 schedule = {

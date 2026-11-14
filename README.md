@@ -13,9 +13,9 @@ Per region (Mumbai `ap-south-1`, Frankfurt `eu-central-1`, N. Virginia `us-east-
 
 | Env | Server (1 per region, On-Demand) | Agents (0..N, 50% Spot) |
 |---|---|---|
-| dev | r8g.large (2 vCPU / 16 GiB) | r8g/r7g/r8gd/r7gd .large, max 2 |
-| prep | r8g.xlarge (4 vCPU / 32 GiB) | same family .xlarge, max 3 |
-| prod | r8g.xlarge (4 vCPU / 32 GiB) | same family .xlarge, max 10 |
+| dev (Mumbai only) | r8g.medium (1 vCPU / 8 GiB) | r8g/r7g/r8gd/r7gd .medium, max 3 |
+| prep (Mumbai only) | r8g.large (2 vCPU / 16 GiB) | same family .large, max 3 |
+| prod (3 regions) | r8g.xlarge (4 vCPU / 32 GiB) | same family .xlarge, max 10 |
 
 **Not managed here:** Cloudflare, MongoDB Atlas, databases (Postgres/Redis). Private subnets and optional VPC peering exist so you can attach your DBs.
 

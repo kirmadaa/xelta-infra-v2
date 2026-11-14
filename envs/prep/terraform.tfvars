@@ -1,6 +1,5 @@
 # =====================================================================
-# PREP: Mumbai only by default. Flip `enabled = true` on FRA/IAD for a
-# multi-region drill, then flip back.
+# PREP: single region (Mumbai), small server, off outside office hours.
 # =====================================================================
 project     = "xelta"
 environment = "prep"
@@ -9,14 +8,6 @@ environment = "prep"
 regions = {
   "ap-south-1" = {
     vpc_cidr = "10.110.0.0/16"
-  }
-  "eu-central-1" = {
-    enabled  = false
-    vpc_cidr = "10.120.0.0/16"
-  }
-  "us-east-1" = {
-    enabled  = false
-    vpc_cidr = "10.130.0.0/16"
   }
 }
 
@@ -79,10 +70,10 @@ ecs_services = {
 
 k3s = {
   arch                  = "arm64"
-  server_instance_type  = "r8g.xlarge" # 4 vCPU / 32 GiB, same in every region
+  server_instance_type  = "r8g.large" # 2 vCPU / 16 GiB (prod is r8g.xlarge)
   server_data_volume_gb = 50
 
-  agent_instance_types           = ["r8g.xlarge", "r7g.xlarge", "r8gd.xlarge", "r7gd.xlarge"]
+  agent_instance_types           = ["r8g.large", "r7g.large", "r8gd.large", "r7gd.large"]
   agent_min                      = 0
   agent_max                      = 3
   agent_on_demand_pct_above_base = 50
