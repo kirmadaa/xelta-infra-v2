@@ -1,6 +1,9 @@
 name: terraform-deploy
 
-# - Merge to main      -> plan + apply dev.
+# - Merge to main      -> plan + apply dev, ONLY when the repository variable
+#                         DEV_AUTO_APPLY is "true" (Settings -> Secrets and
+#                         variables -> Actions -> Variables). Unset = off, so a
+#                         destroyed dev env stays destroyed.
 # - Manual (Actions UI) -> plan / apply / destroy any env.
 # prep and prod should have required reviewers configured on their GitHub
 # Environment (Settings -> Environments), so every apply waits for approval.
@@ -47,6 +50,7 @@ concurrency:
 jobs:
   deploy:
     name: ${{ inputs.action || 'apply' }} (${{ inputs.environment || 'dev' }})
+    if: github.event_name != 'push' || vars.DEV_AUTO_APPLY == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: ${{ inputs.environment || 'dev' }}
