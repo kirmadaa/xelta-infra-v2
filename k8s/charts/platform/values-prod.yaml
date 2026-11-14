@@ -1,0 +1,4 @@
+valkey:
+  maxmemory: 3gb
+  memoryLimit: 4Gi
+  storage: 20Gi

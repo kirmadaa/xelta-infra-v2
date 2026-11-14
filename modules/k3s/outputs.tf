@@ -42,8 +42,3 @@ output "server_data_volume_id" {
   description = "Persistent EBS volume holding k3s server state."
   value       = aws_ebs_volume.server_data.id
 }
-
-output "manifests_bucket" {
-  description = "Bucket the k8s-deploy workflow uploads rendered manifests to."
-  value       = module.manifests_bucket.id
-}

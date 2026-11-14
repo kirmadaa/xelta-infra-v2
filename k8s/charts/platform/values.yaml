@@ -1,0 +1,9 @@
+# Valkey: the region's queue (BullMQ, Celery, RQ, Redis lists) and cache.
+# Runs on the k3s server node (On-Demand); data on its persistent EBS volume.
+# Password: Secret platform/valkey-auth, created once by the argocd-bootstrap workflow.
+valkey:
+  image: valkey/valkey:9.1.3-alpine
+  maxmemory: 3gb
+  memoryLimit: 4Gi
+  storage: 20Gi
+  nodePort: 30379 # for ECS tasks: server.<name>.k3s.internal:30379

@@ -82,8 +82,3 @@ output "service_discovery_namespace" {
   description = "Cloud Map namespace ECS services register in (<service>.<namespace>)."
   value       = module.ecs.service_discovery_namespace
 }
-
-output "k3s_manifests_bucket" {
-  description = "Bucket the k8s-deploy workflow uploads rendered manifests to."
-  value       = module.k3s.manifests_bucket
-}

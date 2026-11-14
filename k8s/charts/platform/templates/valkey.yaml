@@ -1,27 +1,15 @@
-# Valkey: the region's queue (BullMQ, Celery, RQ, Redis lists) and cache.
-# One instance on the k3s server node (On-Demand); data lives on the server's
-# persistent EBS volume (local-path storage is under /var/lib/rancher), so it
-# survives a server replacement. AOF on, noeviction (required by BullMQ).
-#
-#   k3s pods:  redis://default:<password>@valkey.platform.svc.cluster.local:6379/0
-#   ECS tasks: redis://default:<password>@server.<name>.k3s.internal:${VALKEY_NODE_PORT}/0
-# The password is generated on first deploy into Secret platform/valkey-auth.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: platform
----
+{{- $v := .Values.valkey }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: valkey-config
-  namespace: platform
+  namespace: {{ .Release.Namespace }}
 data:
   valkey.conf: |
     appendonly yes
     appendfsync everysec
     save 900 1 300 100
-    maxmemory ${VALKEY_MAXMEMORY}
+    maxmemory {{ $v.maxmemory }}
     maxmemory-policy noeviction
     tcp-keepalive 60
     timeout 0
@@ -32,7 +20,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: valkey
-  namespace: platform
+  namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/name: valkey
 spec:
@@ -45,6 +33,8 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: valkey
+      annotations:
+        checksum/config: {{ $v | toJson | sha256sum | trunc 16 }}
     spec:
       nodeSelector:
         role: server
@@ -59,11 +49,8 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
         - name: valkey
-          image: valkey/valkey:9.1.3-alpine
-          args:
-            - /etc/valkey/valkey.conf
-            - --requirepass
-            - $(VALKEY_PASSWORD)
+          image: {{ $v.image }}
+          args: ["/etc/valkey/valkey.conf", "--requirepass", "$(VALKEY_PASSWORD)"]
           env:
             - name: VALKEY_PASSWORD
               valueFrom:
@@ -82,7 +69,7 @@ spec:
             periodSeconds: 10
           resources:
             requests: { cpu: 100m, memory: 512Mi }
-            limits: { memory: ${VALKEY_MEMORY_LIMIT} }
+            limits: { memory: {{ $v.memoryLimit }} }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -102,13 +89,13 @@ spec:
         storageClassName: local-path
         resources:
           requests:
-            storage: ${VALKEY_STORAGE}
+            storage: {{ $v.storage }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: valkey
-  namespace: platform
+  namespace: {{ .Release.Namespace }}
 spec:
   selector:
     app.kubernetes.io/name: valkey
@@ -123,7 +110,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: valkey-nodeport
-  namespace: platform
+  namespace: {{ .Release.Namespace }}
 spec:
   type: NodePort
   selector:
@@ -132,4 +119,4 @@ spec:
     - name: valkey
       port: 6379
       targetPort: valkey
-      nodePort: ${VALKEY_NODE_PORT}
+      nodePort: {{ $v.nodePort }}

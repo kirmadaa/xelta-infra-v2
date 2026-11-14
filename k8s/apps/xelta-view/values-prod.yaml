@@ -1,2 +1,2 @@
 image:
-  tag: "" # set by the deploy workflow (image_tag input) - the git SHA the build pushed
+  tag: "030cbbf79173" # xelta-view@deploy/prod-agent (build-image tags = commit SHA)

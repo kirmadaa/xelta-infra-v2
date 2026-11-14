@@ -140,7 +140,7 @@ jobs:
             echo "Pushed to: ${REGIONS}"
             echo
             case "$SERVICE" in
-              xelta-view) echo "Deploy: k8s-deploy, apps = \`${SERVICE}=${TAG}\`" ;;
+              xelta-view) echo "Deploy: set image.tag = \"${TAG}\" in k8s/apps/${SERVICE}/values-${ENVIRONMENT}.yaml (PR); Argo CD syncs it after merge" ;;
               kong) echo "Deploy: ecs_services.kong.image_tag = \"${TAG}\" in tfvars, then terraform-deploy" ;;
               *) echo "Deploy: set \`image_tag = \"${TAG}\"\` for this service in envs/${ENVIRONMENT}/terraform.tfvars and apply" ;;
             esac

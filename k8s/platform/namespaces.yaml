@@ -1,5 +1,0 @@
-# Namespace for the Xelta services rendered from k8s/charts/xelta-service.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: apps

@@ -256,15 +256,6 @@ resource "aws_launch_template" "agent" {
   tags = var.tags
 }
 
-# ------------------------------------------------------------------ workload manifests
-# CI renders Kong, Valkey and the apps (Helm) into plain manifests, uploads them
-# here and has the server copy them into k3s' auto-deploy directory via SSM.
-module "manifests_bucket" {
-  source = "../private-bucket"
-  name   = "${var.name}-k3s-${var.account_id}"
-  tags   = var.tags
-}
-
 # ------------------------------------------------------------------ server ASG (1 node, On-Demand, self-healing)
 resource "aws_autoscaling_group" "server" {
   name                      = "${var.name}-k3s-server"
