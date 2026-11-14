@@ -15,6 +15,14 @@ regions = {
 
   "eu-west-3" = {
     vpc_cidr = "10.40.0.0/16"
+
+    # TEMP: Paris Fargate vCPU quota is too low for the full setup (rollouts get stuck).
+    # 1 Kong + 1 FE (+1 of each during a rollout), BE off. Remove once the quota is raised.
+    ecs_services = {
+      kong     = { min_count = 1, max_count = 1 }
+      frontend = { min_count = 1, max_count = 1 }
+      backend  = { min_count = 0, max_count = 0 }
+    }
   }
 
   "us-east-1" = {
