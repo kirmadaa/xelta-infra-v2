@@ -387,8 +387,8 @@ resource "aws_service_discovery_service" "service" {
     }
   }
 
-  # ECS reports task health; unhealthy/stopped tasks drop out of DNS.
-  health_check_custom_config {}
+  # No health_check_custom_config: an empty block isn't stored by AWS (perpetual
+  # replacement). ECS deregisters stopped tasks itself.
 
   tags = var.tags
 }
