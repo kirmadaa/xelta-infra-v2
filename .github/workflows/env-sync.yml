@@ -1,0 +1,233 @@
+name: env-sync
+
+# Writes each region's runtime config for FE, BE (ECS env files in S3) and
+# xelta-view (k3s Secret apps/xelta-view-env), then restarts them.
+#
+# Per file, lowest to highest precedence:
+#   1. the app's .env from a GitHub environment secret (optional, multi-line KEY=VALUE):
+#        FRONTEND_ENV, BACKEND_ENV, XELTA_VIEW_ENV
+#   2. defaults, used only if the secret doesn't set them: PMT_REDIS_* -> the region's Valkey
+#   3. infra-owned, always set: REDIS_URL / NOTIF_REDIS_* (the region's Valkey + its password)
+#      and PROXY_SHARED_KEY / RATE_LIMIT_IP_SECRET (generated once per region, kept on re-runs,
+#      unless the secret sets them)
+# The Valkey password is read from the cluster over SSM and masked; no value is logged.
+# Re-run after changing a secret. Values never go through git or Terraform.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [prod, prep, dev]
+        required: true
+      region:
+        description: Region (all = every region enabled in the env's tfvars)
+        type: choice
+        options: [all, ap-south-1, eu-west-3, us-east-1]
+        default: all
+        required: true
+      restart:
+        description: Restart FE, BE and xelta-view so they pick up the new config
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  ENVIRONMENT: ${{ inputs.environment }}
+
+jobs:
+  regions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.r.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: r
+        env:
+          REGION: ${{ inputs.region }}
+        run: |
+          ENABLED="$(grep -oE '^  "[a-z]{2}-[a-z]+-[0-9]" = \{' "envs/${ENVIRONMENT}/terraform.tfvars" | grep -oE '[a-z]{2}-[a-z]+-[0-9]')"
+          if [ "$REGION" = "all" ]; then
+            LIST="$ENABLED"
+          elif printf '%s\n' "$ENABLED" | grep -qx "$REGION"; then
+            LIST="$REGION"
+          else
+            echo "::error::$REGION is not enabled in ${ENVIRONMENT}"; exit 1
+          fi
+          echo "matrix=$(printf '%s\n' "$LIST" | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+
+  sync:
+    name: sync (${{ matrix.region }})
+    needs: regions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: env-sync-${{ inputs.environment }}-${{ matrix.region }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        region: ${{ fromJson(needs.regions.outputs.matrix) }}
+    env:
+      AWS_REGION: ${{ matrix.region }}
+      RESTART: ${{ inputs.restart }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ matrix.region }}
+
+      - name: build and apply config
+        env:
+          FRONTEND_ENV: ${{ secrets.FRONTEND_ENV }}
+          BACKEND_ENV: ${{ secrets.BACKEND_ENV }}
+          XELTA_VIEW_ENV: ${{ secrets.XELTA_VIEW_ENV }}
+        run: |
+          set -euo pipefail
+          umask 077
+          W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+
+          ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+          case "$AWS_REGION" in
+            ap-south-1) short=aps1 ;; eu-west-3) short=euw3 ;; us-east-1) short=use1 ;;
+            *) echo "::error::unknown region $AWS_REGION"; exit 1 ;;
+          esac
+          NAME="xelta-${ENVIRONMENT}-${short}"
+          BUCKET="${NAME}-env-${ACCOUNT_ID}"
+          VK_HOST="server.${NAME}.k3s.internal"   # Valkey NodePort for ECS tasks
+          VK_PORT=30379
+          # shellcheck disable=SC2016 # backticks are JMESPath literals, not shell
+          IID="$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "${NAME}-k3s-server" \
+                 --query 'AutoScalingGroups[0].Instances[?LifecycleState==`InService`].InstanceId | [0]' --output text)"
+          if [ -z "$IID" ] || [ "$IID" = "None" ]; then echo "::error::no running k3s server in ${NAME}"; exit 1; fi
+
+          # Runs a script on the k3s server; prints its stdout. Fails if the script fails.
+          ssm() {
+            jq -n --rawfile s "$1" '{commands: [$s], executionTimeout: ["600"]}' > "$W/params.json"
+            local id status=Pending
+            id="$(aws ssm send-command --instance-ids "$IID" --document-name AWS-RunShellScript \
+                  --comment "env-sync ${ENVIRONMENT}" --parameters "file://$W/params.json" \
+                  --query Command.CommandId --output text)"
+            rm -f "$W/params.json"
+            for _ in $(seq 1 90); do
+              status="$(aws ssm get-command-invocation --command-id "$id" --instance-id "$IID" --query Status --output text 2>/dev/null || echo Pending)"
+              case "$status" in Success|Failed|Cancelled|TimedOut) break ;; esac
+              sleep 4
+            done
+            if [ "$status" != "Success" ]; then
+              echo "::error::SSM command on $IID ended with $status:" >&2
+              aws ssm get-command-invocation --command-id "$id" --instance-id "$IID" --query StandardErrorContent --output text >&2
+              return 1
+            fi
+            aws ssm get-command-invocation --command-id "$id" --instance-id "$IID" --query StandardOutputContent --output text
+          }
+
+          # --- Valkey password (masked before anything else can print it)
+          echo "k3s kubectl -n platform get secret valkey-auth -o jsonpath='{.data.password}' | base64 -d" > "$W/pw.sh"
+          PW="$(ssm "$W/pw.sh" | tr -d '\r\n')"
+          [ -n "$PW" ] || { echo "::error::empty Valkey password in ${NAME}"; exit 1; }
+          echo "::add-mask::$PW"
+
+          # --- generated per-region keys: reuse what's already in S3, else generate
+          aws s3 cp --only-show-errors "s3://${BUCKET}/backend.env" "$W/old-backend.env" 2>/dev/null || : > "$W/old-backend.env"
+          aws s3 cp --only-show-errors "s3://${BUCKET}/frontend.env" "$W/old-frontend.env" 2>/dev/null || : > "$W/old-frontend.env"
+          getkey() { sed -n "s/^$1=//p" "$2" | tail -1; }
+          gen_or_keep() {  # key, files...
+            local k="$1" v=""; shift
+            for f in "$@"; do v="$(getkey "$k" "$f")"; [ -n "$v" ] && break; done
+            [ -n "$v" ] || v="$(openssl rand -hex 32)"
+            printf '%s' "$v"
+          }
+          printf '%s\n' "${BACKEND_ENV:-}"    > "$W/in-backend.env"
+          printf '%s\n' "${FRONTEND_ENV:-}"   > "$W/in-frontend.env"
+          printf '%s\n' "${XELTA_VIEW_ENV:-}" > "$W/in-xelta-view.env"
+          PROXY_KEY="$(gen_or_keep PROXY_SHARED_KEY "$W/in-backend.env" "$W/in-frontend.env" "$W/old-backend.env" "$W/old-frontend.env")"
+          RL_SECRET="$(gen_or_keep RATE_LIMIT_IP_SECRET "$W/in-backend.env" "$W/old-backend.env")"
+          echo "::add-mask::$PROXY_KEY"; echo "::add-mask::$RL_SECRET"
+
+          # --- backend.env
+          cat > "$W/be-default.env" <<EOF
+          PMT_REDIS_HOST=${VK_HOST}
+          PMT_REDIS_PORT=${VK_PORT}
+          PMT_REDIS_USERNAME=default
+          PMT_REDIS_PASSWORD=${PW}
+          PROXY_SHARED_KEY=${PROXY_KEY}
+          RATE_LIMIT_IP_SECRET=${RL_SECRET}
+          EOF
+          cat > "$W/be-force.env" <<EOF
+          REDIS_URL=redis://default:${PW}@${VK_HOST}:${VK_PORT}/0
+          NOTIF_REDIS_URL=redis://default:${PW}@${VK_HOST}:${VK_PORT}/7
+          NOTIF_REDIS_HOST=${VK_HOST}
+          NOTIF_REDIS_PORT=${VK_PORT}
+          NOTIF_REDIS_PASSWORD=${PW}
+          NOTIF_REDIS_DB=7
+          EOF
+          python3 -I scripts/env-merge.py --base "$W/in-backend.env" --default "$W/be-default.env" --force "$W/be-force.env" > "$W/backend.env"
+
+          # --- frontend.env
+          printf 'PROXY_SHARED_KEY=%s\n' "$PROXY_KEY" > "$W/fe-default.env"
+          python3 -I scripts/env-merge.py --base "$W/in-frontend.env" --default "$W/fe-default.env" > "$W/frontend.env"
+
+          # --- xelta-view (in-cluster Valkey address; same notification DB as the BE)
+          cat > "$W/xv-force.env" <<EOF
+          REDIS_URL=redis://default:${PW}@valkey.platform:6379/0
+          NOTIF_REDIS_HOST=valkey.platform
+          NOTIF_REDIS_PORT=6379
+          NOTIF_REDIS_PASSWORD=${PW}
+          NOTIF_REDIS_DB=7
+          EOF
+          python3 -I scripts/env-merge.py --base "$W/in-xelta-view.env" --force "$W/xv-force.env" > "$W/xelta-view.env"
+
+          # --- apply: S3 for ECS
+          for f in backend frontend; do
+            aws s3 cp --only-show-errors --sse AES256 "$W/$f.env" "s3://${BUCKET}/$f.env"
+          done
+
+          # --- apply: k3s Secret for xelta-view (single quotes: expands on the server)
+          # shellcheck disable=SC2016
+          {
+            echo 'set -euo pipefail; umask 077; T="$(mktemp)"; trap '"'"'rm -f "$T"'"'"' EXIT'
+            echo "echo '$(base64 -w0 "$W/xelta-view.env")' | base64 -d > \"\$T\""
+            echo 'k3s kubectl -n apps get ns apps >/dev/null 2>&1 || k3s kubectl create ns apps'
+            echo 'k3s kubectl -n apps create secret generic xelta-view-env --from-env-file="$T" --dry-run=client -o yaml | k3s kubectl apply -f - >/dev/null'
+            echo 'echo "secret apps/xelta-view-env applied"'
+            if [ "$RESTART" = "true" ]; then
+              echo 'if k3s kubectl -n apps get deploy xelta-view >/dev/null 2>&1; then k3s kubectl -n apps rollout restart deploy/xelta-view; fi'
+            fi
+          } > "$W/xv.sh"
+          ssm "$W/xv.sh"
+
+          if [ "$RESTART" = "true" ]; then
+            for s in frontend backend; do
+              aws ecs update-service --cluster "$NAME" --service "$s" --force-new-deployment \
+                --query 'service.serviceName' --output text >/dev/null && echo "restarted ECS service $s"
+            done
+          fi
+
+          keys() { cut -d= -f1 "$1" | tr '\n' ' '; }
+          {
+            echo "### ${NAME}"
+            echo "- \`s3://${BUCKET}/backend.env\`: $(wc -l < "$W/backend.env") keys"
+            echo "- \`s3://${BUCKET}/frontend.env\`: $(wc -l < "$W/frontend.env") keys"
+            echo "- Secret \`apps/xelta-view-env\`: $(wc -l < "$W/xelta-view.env") keys"
+            echo
+            echo "<details><summary>key names (no values)</summary>"
+            echo
+            echo "backend: $(keys "$W/backend.env")"
+            echo
+            echo "frontend: $(keys "$W/frontend.env")"
+            echo
+            echo "xelta-view: $(keys "$W/xelta-view.env")"
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
