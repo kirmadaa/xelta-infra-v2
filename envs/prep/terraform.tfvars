@@ -33,7 +33,7 @@ ecs = {
 ecs_services = {
   frontend = {
     ecr_repository    = "app-xelta-frontend"
-    image_tag         = "prep"
+    image_tag         = "v0.1.0" # TODO: tag pushed by the service CI (e.g. git SHA)
     container_port    = 3000
     cpu               = 512
     memory            = 1024
@@ -51,7 +51,7 @@ ecs_services = {
 
   backend = {
     ecr_repository    = "app-xelta"
-    image_tag         = "prep"
+    image_tag         = "v0.1.0" # TODO: tag pushed by the service CI (e.g. git SHA)
     container_port    = 5000
     cpu               = 1024
     memory            = 2048

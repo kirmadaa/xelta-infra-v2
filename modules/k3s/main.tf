@@ -1,7 +1,9 @@
 terraform {
+  required_version = ">= 1.17.0, < 2.0.0"
+
   required_providers {
-    aws    = { source = "hashicorp/aws" }
-    random = { source = "hashicorp/random" }
+    aws    = { source = "hashicorp/aws", version = ">= 6.0" }
+    random = { source = "hashicorp/random", version = ">= 3.6" }
   }
 }
 
@@ -37,6 +39,7 @@ resource "random_password" "token" {
 }
 
 resource "aws_ssm_parameter" "token" {
+  #checkov:skip=CKV_AWS_337:SecureString with the AWS-managed aws/ssm key; a CMK per region is not justified
   name  = local.token_param
   type  = "SecureString"
   value = random_password.token.result
@@ -81,6 +84,7 @@ resource "aws_vpc_security_group_ingress_rule" "api" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "all" {
+  description       = "Nodes to internet (images, AI APIs) - outbound only"
   security_group_id = aws_security_group.nodes.id
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "-1"
@@ -90,6 +94,7 @@ resource "aws_vpc_security_group_egress_rule" "all" {
 # Holds /var/lib/rancher and /etc/rancher (SQLite datastore, certs, node password),
 # re-attached to whichever instance the server ASG launches.
 resource "aws_ebs_volume" "server_data" {
+  #checkov:skip=CKV_AWS_189:encrypted with the AWS-managed EBS key; a CMK per region is not justified
   availability_zone = var.server_az
   size              = var.config.server_data_volume_gb
   type              = "gp3"
@@ -148,6 +153,7 @@ resource "aws_dlm_lifecycle_policy" "server_data" {
 
 # ------------------------------------------------------------------ launch templates
 resource "aws_launch_template" "server" {
+  #checkov:skip=CKV_AWS_341:hop limit 2 is required so pods (cluster-autoscaler, NTH, ECR credential provider) can reach IMDSv2; tokens stay required
   name_prefix   = "${var.name}-k3s-server-"
   image_id      = local.ami_id
   instance_type = var.config.server_instance_type
@@ -208,6 +214,7 @@ resource "aws_launch_template" "server" {
 }
 
 resource "aws_launch_template" "agent" {
+  #checkov:skip=CKV_AWS_341:hop limit 2 is required so pods (cluster-autoscaler, NTH, ECR credential provider) can reach IMDSv2; tokens stay required
   name_prefix = "${var.name}-k3s-agent-"
   image_id    = local.ami_id
   user_data = base64encode(templatefile("${path.module}/templates/agent.sh.tftpl", merge(local.common_tpl_vars, {

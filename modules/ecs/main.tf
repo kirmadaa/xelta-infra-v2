@@ -1,6 +1,8 @@
 terraform {
+  required_version = ">= 1.17.0, < 2.0.0"
+
   required_providers {
-    aws = { source = "hashicorp/aws" }
+    aws = { source = "hashicorp/aws", version = ">= 6.0" }
   }
 }
 
@@ -10,6 +12,7 @@ locals {
 
 # ------------------------------------------------------------------ cluster
 resource "aws_ecs_cluster" "this" {
+  #checkov:skip=CKV_AWS_65:Container Insights is configurable per environment (on in prod, off in dev/prep for cost)
   name = var.name
 
   setting {
@@ -37,6 +40,8 @@ resource "aws_ecs_cluster_capacity_providers" "this" {
 }
 
 resource "aws_cloudwatch_log_group" "service" {
+  #checkov:skip=CKV_AWS_158:AWS-managed encryption at rest; a CMK per region is not justified for app logs
+  #checkov:skip=CKV_AWS_338:retention is configurable per environment (ecs.log_retention_days)
   for_each          = var.services
   name              = "/ecs/${var.name}/${each.key}"
   retention_in_days = var.log_retention_days
@@ -126,6 +131,7 @@ resource "aws_security_group" "alb" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "alb_http" {
+  description       = "HTTP from allowed CIDRs"
   for_each          = toset(var.alb_ingress_cidrs)
   security_group_id = aws_security_group.alb.id
   cidr_ipv4         = each.value
@@ -135,6 +141,7 @@ resource "aws_vpc_security_group_ingress_rule" "alb_http" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "alb_https" {
+  description       = "HTTPS from allowed CIDRs"
   for_each          = local.https ? toset(var.alb_ingress_cidrs) : toset([])
   security_group_id = aws_security_group.alb.id
   cidr_ipv4         = each.value
@@ -144,6 +151,7 @@ resource "aws_vpc_security_group_ingress_rule" "alb_https" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_all" {
+  description       = "ALB to targets"
   security_group_id = aws_security_group.alb.id
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "-1"
@@ -157,6 +165,7 @@ resource "aws_security_group" "tasks" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "tasks_from_alb" {
+  description                  = "Container port from the ALB"
   for_each                     = { for k, v in var.services : tostring(v.container_port) => v... }
   security_group_id            = aws_security_group.tasks.id
   referenced_security_group_id = aws_security_group.alb.id
@@ -166,6 +175,7 @@ resource "aws_vpc_security_group_ingress_rule" "tasks_from_alb" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "tasks_all" {
+  description       = "Tasks to AI APIs, R2, Atlas, ECR (outbound only)"
   security_group_id = aws_security_group.tasks.id
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "-1"
@@ -173,6 +183,9 @@ resource "aws_vpc_security_group_egress_rule" "tasks_all" {
 
 # ------------------------------------------------------------------ ALB
 resource "aws_lb" "this" {
+  #checkov:skip=CKV2_AWS_28:Cloudflare WAF sits in front of the ALB (managed outside this repo)
+  #checkov:skip=CKV_AWS_91:request logging happens at the Cloudflare edge
+  #checkov:skip=CKV_AWS_150:deletion protection is configurable per environment (on in prod)
   name                       = substr(var.name, 0, 32)
   load_balancer_type         = "application"
   internal                   = false
@@ -185,6 +198,7 @@ resource "aws_lb" "this" {
 }
 
 resource "aws_lb_target_group" "service" {
+  #checkov:skip=CKV_AWS_378:TLS terminates at the ALB; ALB -> task traffic stays inside the VPC
   for_each             = var.services
   port                 = each.value.container_port
   protocol             = "HTTP"
@@ -209,6 +223,8 @@ resource "aws_lb_target_group" "service" {
 }
 
 resource "aws_lb_listener" "http" {
+  #checkov:skip=CKV_AWS_2:redirects to HTTPS whenever a certificate is configured; HTTP-only only for envs without a cert
+  #checkov:skip=CKV_AWS_103:no TLS on this listener; the HTTPS listener enforces a TLS 1.2+ policy
   load_balancer_arn = aws_lb.this.arn
   port              = 80
   protocol          = "HTTP"
@@ -237,6 +253,7 @@ resource "aws_lb_listener" "http" {
 }
 
 resource "aws_lb_listener" "https" {
+  #checkov:skip=CKV_AWS_103:ssl_policy is validated to be a TLS 1.3/1.2 policy (see variables.tf)
   count             = local.https ? 1 : 0
   load_balancer_arn = aws_lb.this.arn
   port              = 443

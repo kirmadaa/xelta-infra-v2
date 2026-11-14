@@ -4,8 +4,9 @@
 # =====================================================================
 
 variable "project" {
-  type    = string
-  default = "xelta"
+  description = "Project name; prefix for every resource name and the Project tag."
+  type        = string
+  default     = "xelta"
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{1,11}$", var.project))
     error_message = "project: lowercase, 2-12 chars (resource names have length limits)."
@@ -13,7 +14,8 @@ variable "project" {
 }
 
 variable "environment" {
-  type = string
+  description = "Environment name: dev, prep or prod."
+  type        = string
   validation {
     condition     = contains(["dev", "prep", "prod"], var.environment)
     error_message = "environment must be dev, prep or prod."
@@ -27,8 +29,9 @@ variable "aws_profile" {
 }
 
 variable "extra_tags" {
-  type    = map(string)
-  default = {}
+  description = "Additional tags applied to every resource via provider default_tags."
+  type        = map(string)
+  default     = {}
 }
 
 variable "ssm_parameter_prefix" {
@@ -84,9 +87,15 @@ variable "regions" {
 
 # ---------------------------------------------------------------- network
 variable "network" {
+  description = "Network defaults for all regions (NAT mode, S3 gateway endpoint)."
   type = object({
     nat_mode           = optional(string, "none") # none | single | per_az
     enable_s3_endpoint = optional(bool, true)
+    flow_logs = optional(object({
+      enabled        = optional(bool, true)
+      traffic_type   = optional(string, "REJECT") # ACCEPT | REJECT | ALL
+      retention_days = optional(number, 14)
+    }), {})
   })
   default = {}
 }
@@ -124,18 +133,19 @@ variable "ecr" {
     env its own `repository_prefix` (e.g. "prod/" -> prod/app-xelta).
   EOT
   type = object({
-    enabled              = optional(bool, false)
-    repositories         = optional(list(string), [])
-    repository_prefix    = optional(string, "")
-    image_tag_mutability = optional(string, "MUTABLE")
-    scan_on_push         = optional(bool, true)
-    keep_last_images     = optional(number, 30)
+    enabled           = optional(bool, false)
+    repositories      = optional(list(string), [])
+    repository_prefix = optional(string, "")
+    keep_last_images  = optional(number, 30)
   })
   default = {}
+
+
 }
 
 # ---------------------------------------------------------------- ECS (FE + BE)
 variable "ecs" {
+  description = "Settings shared by every ECS service in the environment (logging, ALB)."
   type = object({
     container_insights      = optional(bool, false)
     log_retention_days      = optional(number, 14)
@@ -154,7 +164,7 @@ variable "ecs_services" {
     # (resolved to the env's ECR in each region, incl. ecr.repository_prefix).
     image          = optional(string)
     ecr_repository = optional(string)
-    image_tag      = optional(string, "latest")
+    image_tag      = optional(string) # unique, immutable tag (release or git SHA); "latest" is rejected
 
     container_port   = number
     cpu              = optional(number, 512)
@@ -191,8 +201,12 @@ variable "ecs_services" {
   default = {}
 
   validation {
-    condition     = alltrue([for s in var.ecs_services : s.image != null || s.ecr_repository != null])
-    error_message = "Each ECS service needs `image` or `ecr_repository`."
+    condition     = alltrue([for s in var.ecs_services : s.image != null || (s.ecr_repository != null && s.image_tag != null)])
+    error_message = "Each ECS service needs `image`, or `ecr_repository` + `image_tag`."
+  }
+  validation {
+    condition     = alltrue([for s in var.ecs_services : s.image_tag != "latest" && (s.image == null || !endswith(coalesce(s.image, "x"), ":latest"))])
+    error_message = "Do not deploy \"latest\": use a unique release tag or git SHA (ECR tags are immutable)."
   }
   validation {
     condition     = alltrue([for s in var.ecs_services : length(s.host_headers) + length(s.path_patterns) > 0])

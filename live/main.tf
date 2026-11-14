@@ -55,6 +55,7 @@ module "ap_south_1" {
   az_count             = local.cfg["ap-south-1"].az_count
   nat_mode             = local.cfg["ap-south-1"].nat_mode
   enable_s3_endpoint   = var.network.enable_s3_endpoint
+  flow_logs            = var.network.flow_logs
   certificate_arn      = local.cfg["ap-south-1"].cert
   ssm_parameter_prefix = local.ssm_prefix
   ecs_schedule         = local.ecs_schedule
@@ -77,6 +78,7 @@ module "eu_central_1" {
   az_count             = local.cfg["eu-central-1"].az_count
   nat_mode             = local.cfg["eu-central-1"].nat_mode
   enable_s3_endpoint   = var.network.enable_s3_endpoint
+  flow_logs            = var.network.flow_logs
   certificate_arn      = local.cfg["eu-central-1"].cert
   ssm_parameter_prefix = local.ssm_prefix
   ecs_schedule         = local.ecs_schedule
@@ -99,6 +101,7 @@ module "us_east_1" {
   az_count             = local.cfg["us-east-1"].az_count
   nat_mode             = local.cfg["us-east-1"].nat_mode
   enable_s3_endpoint   = var.network.enable_s3_endpoint
+  flow_logs            = var.network.flow_logs
   certificate_arn      = local.cfg["us-east-1"].cert
   ssm_parameter_prefix = local.ssm_prefix
   ecs_schedule         = local.ecs_schedule

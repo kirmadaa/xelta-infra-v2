@@ -1,8 +1,9 @@
 # One full regional stack: VPC + ECS (FE/BE on Fargate) + k3s (everything else).
 terraform {
+  required_version = ">= 1.17.0, < 2.0.0"
+
   required_providers {
-    aws    = { source = "hashicorp/aws" }
-    random = { source = "hashicorp/random" }
+    aws = { source = "hashicorp/aws", version = ">= 6.0" }
   }
 }
 
@@ -61,6 +62,7 @@ module "network" {
   az_count           = var.az_count
   nat_mode           = var.nat_mode
   enable_s3_endpoint = var.enable_s3_endpoint
+  flow_logs          = var.flow_logs
   tags               = local.tags
 }
 

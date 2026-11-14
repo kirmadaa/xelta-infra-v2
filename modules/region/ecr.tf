@@ -2,13 +2,14 @@
 # region pull only from this registry.
 
 resource "aws_ecr_repository" "this" {
+  #checkov:skip=CKV_AWS_136:AES256 (AWS-managed) encryption; a CMK per region is not justified for images
   for_each             = var.ecr.enabled ? toset(var.ecr.repositories) : toset([])
   name                 = "${var.ecr.repository_prefix}${each.value}"
-  image_tag_mutability = var.ecr.image_tag_mutability
+  image_tag_mutability = "IMMUTABLE" # deploy by unique tags only
   force_delete         = false
 
   image_scanning_configuration {
-    scan_on_push = var.ecr.scan_on_push
+    scan_on_push = true
   }
 
   encryption_configuration {

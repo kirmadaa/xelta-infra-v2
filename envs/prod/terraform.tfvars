@@ -24,6 +24,10 @@ regions = {
 
 network = {
   nat_mode = "none" # none | single | per_az
+  flow_logs = {
+    traffic_type   = "ALL"
+    retention_days = 30
+  }
 }
 
 vpc_peering = {
@@ -50,7 +54,7 @@ ecs = {
 ecs_services = {
   frontend = {
     ecr_repository    = "app-xelta-frontend"
-    image_tag         = "latest" # TODO: pin a release tag
+    image_tag         = "v0.1.0" # TODO: release tag pushed by the service CI
     container_port    = 3000
     cpu               = 1024
     memory            = 2048
@@ -72,7 +76,7 @@ ecs_services = {
 
   backend = {
     ecr_repository    = "app-xelta"
-    image_tag         = "latest" # TODO: pin a release tag
+    image_tag         = "v0.1.0" # TODO: release tag pushed by the service CI
     container_port    = 5000
     cpu               = 2048 # Chromium/Puppeteer inside
     memory            = 4096

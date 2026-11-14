@@ -1,54 +1,66 @@
 variable "name" {
-  type = string
+  description = "Resource name prefix, e.g. xelta-prod-aps1."
+  type        = string
 }
 
 variable "region" {
-  type = string
+  description = "AWS region of this stack."
+  type        = string
 }
 
 variable "account_id" {
-  type = string
+  description = "AWS account ID (used to build ARNs)."
+  type        = string
 }
 
 variable "vpc_id" {
-  type = string
+  description = "VPC to deploy into."
+  type        = string
 }
 
 variable "public_subnet_ids" {
-  type = list(string)
+  description = "Public subnets for the ALB."
+  type        = list(string)
 }
 
 variable "workload_subnet_ids" {
-  type = list(string)
+  description = "Subnets for ECS tasks."
+  type        = list(string)
 }
 
 variable "assign_public_ip" {
-  type = bool
+  description = "Give tasks a public IP (required when there is no NAT gateway)."
+  type        = bool
 }
 
 variable "container_insights" {
-  type    = bool
-  default = false
+  description = "Enable CloudWatch Container Insights on the cluster."
+  type        = bool
+  default     = false
 }
 
 variable "log_retention_days" {
-  type    = number
-  default = 14
+  description = "CloudWatch log retention for service logs, in days."
+  type        = number
+  default     = 14
 }
 
 variable "alb_ingress_cidrs" {
-  type    = list(string)
-  default = ["0.0.0.0/0"]
+  description = "CIDRs allowed to reach the ALB on 80/443."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
 }
 
 variable "alb_idle_timeout" {
-  type    = number
-  default = 60
+  description = "ALB idle timeout in seconds."
+  type        = number
+  default     = 60
 }
 
 variable "alb_deletion_protection" {
-  type    = bool
-  default = false
+  description = "Protect the ALB from deletion."
+  type        = bool
+  default     = false
 }
 
 variable "certificate_arn" {
@@ -58,8 +70,13 @@ variable "certificate_arn" {
 }
 
 variable "ssl_policy" {
-  type    = string
-  default = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  description = "TLS policy for the HTTPS listener."
+  type        = string
+  default     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  validation {
+    condition     = startswith(var.ssl_policy, "ELBSecurityPolicy-TLS13-")
+    error_message = "ssl_policy must be a TLS 1.3 / 1.2 policy (ELBSecurityPolicy-TLS13-*)."
+  }
 }
 
 variable "ssm_parameter_prefix" {
@@ -68,11 +85,13 @@ variable "ssm_parameter_prefix" {
 }
 
 variable "extra_task_security_group_ids" {
-  type    = list(string)
-  default = []
+  description = "Additional security groups attached to every task."
+  type        = list(string)
+  default     = []
 }
 
 variable "schedule" {
+  description = "Optional off-hours scale-to-zero schedule (AWS cron syntax)."
   type = object({
     enabled         = bool
     timezone        = string
@@ -115,6 +134,7 @@ variable "services" {
 }
 
 variable "tags" {
-  type    = map(string)
-  default = {}
+  description = "Tags applied to resources in this module."
+  type        = map(string)
+  default     = {}
 }

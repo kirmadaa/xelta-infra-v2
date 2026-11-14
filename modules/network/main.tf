@@ -1,11 +1,19 @@
 terraform {
+  required_version = ">= 1.17.0, < 2.0.0"
+
   required_providers {
-    aws = { source = "hashicorp/aws" }
+    aws = { source = "hashicorp/aws", version = ">= 6.0" }
   }
 }
 
 data "aws_availability_zones" "this" {
   state = "available"
+  # Allowlist a, b, c so the set (and therefore the subnets) never shifts
+  # when AWS adds an AZ to the region.
+  filter {
+    name   = "zone-name"
+    values = [for s in ["a", "b", "c"] : "${var.region}${s}"]
+  }
   filter {
     name   = "opt-in-status"
     values = ["opt-in-not-required"]
@@ -29,6 +37,64 @@ resource "aws_vpc" "this" {
   tags                 = merge(var.tags, { Name = var.name })
 }
 
+# Lock down the default SG: nothing may use it implicitly.
+resource "aws_default_security_group" "this" {
+  vpc_id = aws_vpc.this.id
+  tags   = merge(var.tags, { Name = "${var.name}-default-deny" })
+}
+
+# ---------------------------------------------------------------- flow logs
+resource "aws_cloudwatch_log_group" "flow_logs" {
+  #checkov:skip=CKV_AWS_158:AWS-managed encryption at rest; a CMK per region is not justified for flow logs
+  #checkov:skip=CKV_AWS_338:retention is configurable per environment (network.flow_logs.retention_days)
+  count             = var.flow_logs.enabled ? 1 : 0
+  name              = "/vpc/${var.name}/flow-logs"
+  retention_in_days = var.flow_logs.retention_days
+  tags              = var.tags
+}
+
+data "aws_caller_identity" "current" {}
+
+resource "aws_iam_role" "flow_logs" {
+  count = var.flow_logs.enabled ? 1 : 0
+  name  = "${var.name}-vpc-flow-logs"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
+      Principal = { Service = "vpc-flow-logs.amazonaws.com" }
+      Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id } }
+    }]
+  })
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy" "flow_logs" {
+  count = var.flow_logs.enabled ? 1 : 0
+  name  = "write-flow-logs"
+  role  = aws_iam_role.flow_logs[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
+      Resource = "${aws_cloudwatch_log_group.flow_logs[0].arn}:*"
+    }]
+  })
+}
+
+resource "aws_flow_log" "this" {
+  count                    = var.flow_logs.enabled ? 1 : 0
+  vpc_id                   = aws_vpc.this.id
+  traffic_type             = var.flow_logs.traffic_type
+  log_destination_type     = "cloud-watch-logs"
+  log_destination          = aws_cloudwatch_log_group.flow_logs[0].arn
+  iam_role_arn             = aws_iam_role.flow_logs[0].arn
+  max_aggregation_interval = 600
+  tags                     = merge(var.tags, { Name = var.name })
+}
+
 resource "aws_internet_gateway" "this" {
   vpc_id = aws_vpc.this.id
   tags   = merge(var.tags, { Name = var.name })
@@ -36,6 +102,7 @@ resource "aws_internet_gateway" "this" {
 
 # ---------------------------------------------------------------- public
 resource "aws_subnet" "public" {
+  #checkov:skip=CKV_AWS_130:by design (nat_mode = none): workloads get public IPs for egress; all SGs allow zero unsolicited inbound
   count                   = var.az_count
   vpc_id                  = aws_vpc.this.id
   cidr_block              = local.public_cidrs[count.index]

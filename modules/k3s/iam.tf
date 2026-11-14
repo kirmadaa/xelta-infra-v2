@@ -36,6 +36,7 @@ resource "aws_iam_role_policy_attachment" "server" {
 }
 
 data "aws_iam_policy_document" "server" {
+  #checkov:skip=CKV_AWS_356:Describe* calls do not support resource scoping; scaling actions are restricted by the cluster-owned ASG tag condition
   statement {
     sid       = "ReadJoinToken"
     actions   = ["ssm:GetParameter"]
