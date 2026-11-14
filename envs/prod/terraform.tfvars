@@ -91,7 +91,7 @@ ecs_services = {
 
   frontend = {
     ecr_repository    = "app-xelta-frontend"
-    image_tag         = "v0.1.0" # TODO: release tag pushed by the service CI
+    image_tag         = "b4692fc58afb" # app-xelta-frontend@feat/async-generation (build-image tags = commit SHA)
     container_port    = 3000
     cpu               = 1024
     memory            = 2048
@@ -114,7 +114,7 @@ ecs_services = {
 
   backend = {
     ecr_repository    = "app-xelta"
-    image_tag         = "v0.1.0" # TODO: release tag pushed by the service CI
+    image_tag         = "c7dd3dc87630" # app-xelta@feat/async-generation (build-image tags = commit SHA)
     container_port    = 5000
     cpu               = 2048 # Chromium/Puppeteer inside
     memory            = 4096
