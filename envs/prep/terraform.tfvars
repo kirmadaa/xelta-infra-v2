@@ -28,6 +28,9 @@ ecr = {
 ecs = {
   container_insights = false
   log_retention_days = 7
+
+  # Kong (on k3s) is the single entry point: ALB -> Kong NodePort -> ECS (Cloud Map) / k3s services.
+  edge = { mode = "kong" }
 }
 
 ecs_services = {
@@ -47,6 +50,8 @@ ecs_services = {
     on_demand_weight = 1
     spot_weight      = 4
     cpu_target       = 80
+
+    env_file = true # s3://<name>-env-<account>/frontend.env in each region
   }
 
   backend = {
@@ -65,12 +70,14 @@ ecs_services = {
     on_demand_weight = 1
     spot_weight      = 4
     cpu_target       = 80
+
+    env_file = true # s3://<name>-env-<account>/backend.env in each region
   }
 }
 
 k3s = {
   arch                  = "arm64"
-  server_instance_type  = "r8g.large" # 2 vCPU / 16 GiB (prod is r8g.xlarge)
+  server_instance_type  = "r8g.large" # 2 vCPU / 16 GiB (same as prod)
   server_data_volume_gb = 50
 
   agent_instance_types           = ["r8g.large", "r7g.large", "r8gd.large", "r7gd.large"]

@@ -1,0 +1,182 @@
+name: k8s-deploy
+
+# Deploy to the k3s cluster of each region (no inbound access needed):
+#   1. render k8s/ (platform manifests + Helm chart per app) for the region
+#   2. upload to the region's manifests bucket
+#   3. via SSM, the k3s server copies them into its auto-deploy directory
+#      (/var/lib/rancher/k3s/server/manifests) and the workflow waits for rollout
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [prod, prep, dev]
+        required: true
+      region:
+        description: Region (all = every region enabled in the env's tfvars)
+        type: choice
+        options: [all, ap-south-1, eu-west-3, us-east-1]
+        default: all
+        required: true
+      platform:
+        description: Deploy platform (Kong, Valkey, edge routes)
+        type: boolean
+        default: true
+      apps:
+        description: 'Apps to deploy as app=tag, space separated (e.g. "xelta-view=1a2b3c4d5e6f")'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: v3.22.1
+  HELM_SHA256: 896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea # helm-v3.22.1-linux-amd64.tar.gz
+  ENVIRONMENT: ${{ inputs.environment }}
+
+jobs:
+  regions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.r.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: r
+        env:
+          REGION: ${{ inputs.region }}
+        run: |
+          ENABLED="$(grep -oE '^  "[a-z]{2}-[a-z]+-[0-9]" = \{' "envs/${ENVIRONMENT}/terraform.tfvars" | grep -oE '[a-z]{2}-[a-z]+-[0-9]')"
+          if [ "$REGION" = "all" ]; then
+            LIST="$ENABLED"
+          elif printf '%s\n' "$ENABLED" | grep -qx "$REGION"; then
+            LIST="$REGION"
+          else
+            echo "::error::$REGION is not enabled in ${ENVIRONMENT}"; exit 1
+          fi
+          echo "matrix=$(printf '%s\n' "$LIST" | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: deploy (${{ matrix.region }})
+    needs: regions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: k8s-deploy-${{ inputs.environment }}-${{ matrix.region }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        region: ${{ fromJson(needs.regions.outputs.matrix) }}
+    env:
+      AWS_REGION: ${{ matrix.region }}
+      DEPLOY_PLATFORM: ${{ inputs.platform }}
+      APPS: ${{ inputs.apps }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: install helm
+        run: |
+          curl -sSfL -o helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz linux-amd64/helm
+          sudo install -m 0755 linux-amd64/helm /usr/local/bin/helm
+          helm version --short
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ matrix.region }}
+
+      - name: render
+        run: |
+          ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+          case "$AWS_REGION" in
+            ap-south-1) short=aps1 ;; eu-central-1) short=euc1 ;; eu-west-3) short=euw3 ;; us-east-1) short=use1 ;;
+            *) echo "::error::unknown region $AWS_REGION"; exit 1 ;;
+          esac
+          NAME="xelta-${ENVIRONMENT}-${short}"
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+          echo "BUCKET=${NAME}-k3s-${ACCOUNT_ID}" >> "$GITHUB_ENV"
+
+          read -r -a APP_SPECS <<< "$APPS"
+          scripts/k8s-render.sh "$ENVIRONMENT" "$AWS_REGION" "$ACCOUNT_ID" out "${APP_SPECS[@]}"
+          if [ "$DEPLOY_PLATFORM" != "true" ]; then rm -f out/xelta-platform-*.yaml; fi
+          FILES="$(find out -maxdepth 1 -name 'xelta-*.yaml' -printf '%f ' | sort)"
+          [ -n "$FILES" ] || { echo "::error::nothing to deploy (platform off and no apps)"; exit 1; }
+          echo "FILES=$FILES" >> "$GITHUB_ENV"
+
+      - name: upload manifests
+        run: |
+          for f in $FILES; do
+            aws s3 cp --only-show-errors "out/$f" "s3://${BUCKET}/manifests/$f"
+          done
+
+      - name: apply on the k3s server (SSM)
+        run: |
+          # shellcheck disable=SC2016 # backticks are JMESPath literals, not shell
+          IID="$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "${NAME}-k3s-server" \
+                 --query 'AutoScalingGroups[0].Instances[?LifecycleState==`InService`].InstanceId | [0]' --output text)"
+          if [ -z "$IID" ] || [ "$IID" = "None" ]; then echo "::error::no running k3s server in ${NAME}"; exit 1; fi
+
+          APP_NAMES=""
+          for spec in $APPS; do APP_NAMES="$APP_NAMES ${spec%%=*}"; done
+
+          # Runs as root on the server. Values are passed in, never interpolated by the shell here.
+          cat > remote.sh <<'SCRIPT'
+          set -euo pipefail
+          K="k3s kubectl"
+          D=/var/lib/rancher/k3s/server/manifests
+          wait_for() { # kind/name namespace timeout
+            for _ in $(seq 1 60); do $K -n "$2" get "$1" >/dev/null 2>&1 && break; sleep 5; done
+            $K -n "$2" rollout status "$1" --timeout="$3"
+          }
+          if [ "$DEPLOY_PLATFORM" = "true" ]; then
+            $K get ns platform >/dev/null 2>&1 || $K create ns platform
+            # Valkey password: generated once, never leaves the cluster.
+            $K -n platform get secret valkey-auth >/dev/null 2>&1 ||
+              $K -n platform create secret generic valkey-auth --from-literal=password="$(openssl rand -hex 24)"
+          fi
+          for f in $FILES; do
+            aws s3 cp --only-show-errors --region "$REGION" "s3://$BUCKET/manifests/$f" "$D/.$f.tmp"
+            mv -f "$D/.$f.tmp" "$D/$f"
+            echo "updated $f"
+          done
+          if [ "$DEPLOY_PLATFORM" = "true" ]; then
+            wait_for statefulset/valkey platform 5m
+            wait_for deployment/kong-kong kong 10m
+          fi
+          for app in $APP_NAMES; do
+            wait_for "deployment/$app" apps 10m
+          done
+          echo "== nodes"; $K get nodes -o wide
+          echo "== pods"; $K get pods -A -o wide | grep -Ev '^kube-system .*(Completed)' || true
+          echo "== ingresses"; $K get ingress -A
+          SCRIPT
+          {
+            printf 'export REGION=%q BUCKET=%q FILES=%q APP_NAMES=%q DEPLOY_PLATFORM=%q\n' \
+              "$AWS_REGION" "$BUCKET" "$FILES" "$APP_NAMES" "$DEPLOY_PLATFORM"
+            cat remote.sh
+          } > remote-final.sh
+          jq -n --rawfile s remote-final.sh '{commands: [$s], executionTimeout: ["1500"]}' > params.json
+
+          CMD_ID="$(aws ssm send-command --instance-ids "$IID" --document-name AWS-RunShellScript \
+                    --comment "k8s-deploy ${ENVIRONMENT}" --parameters file://params.json \
+                    --query Command.CommandId --output text)"
+          STATUS=Pending
+          for _ in $(seq 1 180); do
+            STATUS="$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$IID" --query Status --output text 2>/dev/null || echo Pending)"
+            case "$STATUS" in Success|Failed|Cancelled|TimedOut) break ;; esac
+            sleep 10
+          done
+          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$IID" \
+            --query '[StandardOutputContent, StandardErrorContent]' --output text
+          [ "$STATUS" = "Success" ] || { echo "::error::remote apply ended with $STATUS"; exit 1; }

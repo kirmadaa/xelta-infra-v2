@@ -19,6 +19,8 @@ env:
   TFLINT_VERSION: v0.66.0
   CHECKOV_VERSION: "3.4.5"
   ACTIONLINT_VERSION: "1.7.12"
+  HELM_VERSION: v3.22.1
+  HELM_SHA256: 896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea # helm-v3.22.1-linux-amd64.tar.gz
   STATE_REGION: ap-south-1
 
 jobs:
@@ -66,6 +68,23 @@ jobs:
 
       - name: shellcheck
         run: shellcheck scripts/*.sh
+
+      - name: k8s (helm lint + render every env)
+        run: |
+          curl -sSfL -o helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz linux-amd64/helm
+          sudo install -m 0755 linux-amd64/helm /usr/local/bin/helm
+          helm lint k8s/charts/xelta-service --set image.repository=x --set image.tag=ci
+          for env in dev prep prod; do
+            apps=""
+            for d in k8s/apps/*/; do
+              app="$(basename "$d")"
+              [ -f "$d/values-$env.yaml" ] && apps="$apps $app=ci0000000000"
+            done
+            # shellcheck disable=SC2086 # word splitting of the app list is intended
+            scripts/k8s-render.sh "$env" ap-south-1 000000000000 "render-$env" $apps
+          done
 
       - name: actionlint
         run: |

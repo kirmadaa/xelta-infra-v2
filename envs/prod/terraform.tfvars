@@ -38,7 +38,7 @@ vpc_peering = {
 # Repo names are per account+region; dev/prep reuse these if they share the account.
 ecr = {
   enabled          = true
-  repositories     = ["app-xelta-frontend", "app-xelta"] # add k3s service repos here too
+  repositories     = ["app-xelta-frontend", "app-xelta", "xelta-view"] # add k3s service repos here too
   keep_last_images = 50
 }
 
@@ -49,6 +49,9 @@ ecs = {
   alb_deletion_protection = true
   alb_idle_timeout        = 120
   # alb_ingress_cidrs     = [ ...Cloudflare IP ranges... ]   # lock ALB to Cloudflare
+
+  # Kong (on k3s) is the single entry point: ALB -> Kong NodePort -> ECS (Cloud Map) / k3s services.
+  edge = { mode = "kong" }
 }
 
 ecs_services = {
@@ -70,6 +73,7 @@ ecs_services = {
     spot_weight      = 4
     cpu_target       = 80
 
+    env_file    = true # s3://<name>-env-<account>/frontend.env in each region
     environment = { NODE_ENV = "production" }
     # secrets   = { NEXTAUTH_SECRET = "/xelta/prod/frontend/NEXTAUTH_SECRET" }
   }
@@ -92,6 +96,7 @@ ecs_services = {
     cpu_target       = 80
     memory_target    = 80
 
+    env_file    = true # s3://<name>-env-<account>/backend.env in each region
     environment = { NODE_ENV = "production" }
     # secrets   = { MONGODB_URI = "/xelta/prod/backend/MONGODB_URI" }
   }

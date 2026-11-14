@@ -79,6 +79,22 @@ variable "ssl_policy" {
   }
 }
 
+variable "edge" {
+  description = "Edge routing: mode \"alb\" (per-service ALB rules) or \"kong\" (ALB -> Kong NodePorts on k3s)."
+  type = object({
+    mode                  = string
+    kong_proxy_node_port  = number
+    kong_status_node_port = number
+  })
+  default = { mode = "alb", kong_proxy_node_port = 30080, kong_status_node_port = 30100 }
+}
+
+variable "service_discovery_ns" {
+  description = "Cloud Map private DNS namespace for ECS services (<service>.<namespace>)."
+  type        = string
+  default     = "ecs.internal"
+}
+
 variable "ssm_parameter_prefix" {
   description = "Execution role may read SSM params under this path (e.g. /xelta/prod)."
   type        = string
@@ -130,6 +146,7 @@ variable "services" {
     deregistration_delay      = number
     enable_execute_command    = bool
     task_role_policy_arns     = list(string)
+    env_file                  = bool
   }))
 }
 

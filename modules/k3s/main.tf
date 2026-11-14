@@ -256,6 +256,15 @@ resource "aws_launch_template" "agent" {
   tags = var.tags
 }
 
+# ------------------------------------------------------------------ workload manifests
+# CI renders Kong, Valkey and the apps (Helm) into plain manifests, uploads them
+# here and has the server copy them into k3s' auto-deploy directory via SSM.
+module "manifests_bucket" {
+  source = "../private-bucket"
+  name   = "${var.name}-k3s-${var.account_id}"
+  tags   = var.tags
+}
+
 # ------------------------------------------------------------------ server ASG (1 node, On-Demand, self-healing)
 resource "aws_autoscaling_group" "server" {
   name                      = "${var.name}-k3s-server"
@@ -263,6 +272,7 @@ resource "aws_autoscaling_group" "server" {
   max_size                  = 1
   desired_capacity          = 1
   vpc_zone_identifier       = [var.subnet_ids[0]]
+  target_group_arns         = var.target_group_arns
   health_check_type         = "EC2"
   health_check_grace_period = 300
 
@@ -302,6 +312,7 @@ resource "aws_autoscaling_group" "agent" {
   max_size                  = var.config.agent_max
   desired_capacity          = var.config.agent_min
   vpc_zone_identifier       = var.subnet_ids
+  target_group_arns         = var.target_group_arns
   health_check_type         = "EC2"
   health_check_grace_period = 300
   capacity_rebalance        = true

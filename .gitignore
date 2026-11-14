@@ -6,3 +6,7 @@ crash.log
 override.tf
 override.tf.json
 *_override.tf
+
+# k8s render output (CI / local)
+out/
+render-*/

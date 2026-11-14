@@ -50,6 +50,7 @@ locals {
       deregistration_delay   = s.deregistration_delay
       enable_execute_command = s.enable_execute_command
       task_role_policy_arns  = s.task_role_policy_arns
+      env_file               = s.env_file
     }
   }
 }
@@ -81,6 +82,8 @@ module "ecs" {
   alb_idle_timeout        = var.ecs.alb_idle_timeout
   alb_deletion_protection = var.ecs.alb_deletion_protection
   ssl_policy              = var.ecs.ssl_policy
+  edge                    = var.ecs.edge
+  service_discovery_ns    = var.ecs.service_discovery_namespace
   certificate_arn         = var.certificate_arn
   ssm_parameter_prefix    = var.ssm_parameter_prefix
   schedule                = var.ecs_schedule
@@ -100,6 +103,7 @@ module "k3s" {
   ssm_parameter_prefix = var.ssm_parameter_prefix
   schedule             = var.k3s_schedule
   config               = var.k3s
+  target_group_arns    = module.ecs.kong_target_group_arns
   tags                 = local.tags
 }
 
@@ -125,7 +129,7 @@ resource "aws_vpc_security_group_ingress_rule" "k3s_nodeports_from_ecs" {
   description                  = "NodePorts from ECS tasks"
 }
 
-# ALB -> k3s NodePorts (lets you add ALB listener rules that target k3s services later).
+# ALB -> k3s NodePorts (Kong proxy + status in edge mode "kong"; other ALB rules later).
 resource "aws_vpc_security_group_ingress_rule" "k3s_nodeports_from_alb" {
   security_group_id            = module.k3s.security_group_id
   referenced_security_group_id = module.ecs.alb_security_group_id

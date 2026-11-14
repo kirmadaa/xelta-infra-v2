@@ -157,8 +157,32 @@ variable "ecs" {
     alb_idle_timeout        = optional(number, 60)
     alb_deletion_protection = optional(bool, false)
     ssl_policy              = optional(string, "ELBSecurityPolicy-TLS13-1-2-2021-06")
+
+    # Edge routing. "alb": the ALB routes each ECS service by host/path rule.
+    # "kong": the ALB sends everything to Kong on the k3s nodes (fixed NodePorts),
+    # and Kong routes to ECS services (via Cloud Map DNS) and k3s services.
+    edge = optional(object({
+      mode                  = optional(string, "alb")
+      kong_proxy_node_port  = optional(number, 30080)
+      kong_status_node_port = optional(number, 30100)
+    }), {})
+
+    # Private DNS namespace (Cloud Map) every ECS service registers in:
+    # <service>.<namespace>, e.g. backend.ecs.internal. Same name in every region.
+    service_discovery_namespace = optional(string, "ecs.internal")
   })
   default = {}
+
+  validation {
+    condition     = contains(["alb", "kong"], var.ecs.edge.mode)
+    error_message = "ecs.edge.mode must be \"alb\" or \"kong\"."
+  }
+  validation {
+    condition = alltrue([
+      for p in [var.ecs.edge.kong_proxy_node_port, var.ecs.edge.kong_status_node_port] : p >= 30000 && p <= 32767
+    ]) && var.ecs.edge.kong_proxy_node_port != var.ecs.edge.kong_status_node_port
+    error_message = "Kong NodePorts must be two different ports in 30000-32767."
+  }
 }
 
 variable "ecs_services" {
@@ -197,6 +221,7 @@ variable "ecs_services" {
 
     environment            = optional(map(string), {})
     secrets                = optional(map(string), {}) # ENV_NAME => SSM parameter name (must exist in every enabled region)
+    env_file               = optional(bool, false)     # load s3://<name>-env-<account>/<service>.env (per-region bucket)
     stop_timeout           = optional(number, 120)
     deregistration_delay   = optional(number, 30)
     enable_execute_command = optional(bool, true)
@@ -213,8 +238,8 @@ variable "ecs_services" {
     error_message = "Do not deploy \"latest\": use a unique release tag or git SHA (ECR tags are immutable)."
   }
   validation {
-    condition     = alltrue([for s in var.ecs_services : length(s.host_headers) + length(s.path_patterns) > 0])
-    error_message = "Each ECS service needs at least one of host_headers / path_patterns for its ALB rule."
+    condition     = var.ecs.edge.mode == "kong" || alltrue([for s in var.ecs_services : length(s.host_headers) + length(s.path_patterns) > 0])
+    error_message = "With ecs.edge.mode = \"alb\", each ECS service needs at least one of host_headers / path_patterns for its ALB rule."
   }
   validation {
     condition     = alltrue([for s in var.ecs_services : s.spot_weight == 0 || s.cpu_architecture == "X86_64"])

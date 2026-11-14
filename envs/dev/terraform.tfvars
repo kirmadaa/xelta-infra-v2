@@ -21,6 +21,9 @@ ecr = {
 
 ecs = {
   log_retention_days = 3
+
+  # Kong (on k3s) is the single entry point: ALB -> Kong NodePort -> ECS (Cloud Map) / k3s services.
+  edge = { mode = "kong" }
 }
 
 ecs_services = {
@@ -39,6 +42,8 @@ ecs_services = {
     max_count      = 2
     on_demand_base = 0
     spot_weight    = 4
+
+    env_file = true # s3://<name>-env-<account>/frontend.env in each region
   }
 
   backend = {
@@ -55,6 +60,8 @@ ecs_services = {
     max_count      = 2
     on_demand_base = 0
     spot_weight    = 4
+
+    env_file = true # s3://<name>-env-<account>/backend.env in each region
   }
 }
 

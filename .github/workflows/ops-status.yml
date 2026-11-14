@@ -13,7 +13,7 @@ on:
       region:
         description: Region
         type: choice
-        options: [ap-south-1, eu-west-3, eu-central-1, us-east-1]
+        options: [ap-south-1, eu-west-3, us-east-1, eu-central-1]
         default: ap-south-1
         required: true
 
@@ -57,13 +57,13 @@ jobs:
 
       - name: ECS services
         run: |
-          aws ecs describe-services --cluster "$NAME" \
-            --services "$(aws ecs list-services --cluster "$NAME" --query 'serviceArns' --output text)" \
+          read -r -a SVCS <<< "$(aws ecs list-services --cluster "$NAME" --query 'serviceArns' --output text)"
+          if [ "${#SVCS[@]}" -eq 0 ]; then echo "no ECS services"; exit 0; fi
+          aws ecs describe-services --cluster "$NAME" --services "${SVCS[@]}" \
             --query 'services[].{service:serviceName,desired:desiredCount,running:runningCount,pending:pendingCount,rollout:deployments[0].rolloutState}' \
             --output table || true
           echo "Last service events:"
-          aws ecs describe-services --cluster "$NAME" \
-            --services "$(aws ecs list-services --cluster "$NAME" --query 'serviceArns' --output text)" \
+          aws ecs describe-services --cluster "$NAME" --services "${SVCS[@]}" \
             --query 'services[].events[:3].[createdAt,message]' --output text || true
 
       - name: ALB

@@ -72,3 +72,18 @@ output "k3s_security_group_id" {
   description = "Security group of k3s nodes."
   value       = module.k3s.security_group_id
 }
+
+output "env_bucket" {
+  description = "S3 bucket ECS services with env_file = true read <service>.env from (null if none)."
+  value       = module.ecs.env_bucket
+}
+
+output "service_discovery_namespace" {
+  description = "Cloud Map namespace ECS services register in (<service>.<namespace>)."
+  value       = module.ecs.service_discovery_namespace
+}
+
+output "k3s_manifests_bucket" {
+  description = "Bucket the k8s-deploy workflow uploads rendered manifests to."
+  value       = module.k3s.manifests_bucket
+}

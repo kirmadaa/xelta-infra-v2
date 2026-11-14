@@ -77,6 +77,12 @@ variable "ecs" {
     alb_idle_timeout        = number
     alb_deletion_protection = bool
     ssl_policy              = string
+    edge = object({
+      mode                  = string
+      kong_proxy_node_port  = number
+      kong_status_node_port = number
+    })
+    service_discovery_namespace = string
   })
 }
 
@@ -112,6 +118,7 @@ variable "ecs_services" {
     deregistration_delay      = number
     enable_execute_command    = bool
     task_role_policy_arns     = list(string)
+    env_file                  = bool
   }))
 }
 
