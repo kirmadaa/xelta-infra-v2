@@ -82,3 +82,13 @@ output "service_discovery_namespace" {
   description = "Cloud Map namespace ECS services register in (<service>.<namespace>)."
   value       = module.ecs.service_discovery_namespace
 }
+
+output "acm_validation_records" {
+  description = "ACM DNS validation CNAMEs for the ALB certificate."
+  value       = module.ecs.acm_validation_records
+}
+
+output "acm_certificate_status" {
+  description = "Status of the managed ALB certificate."
+  value       = module.ecs.acm_certificate_status
+}

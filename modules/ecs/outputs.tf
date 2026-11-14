@@ -33,6 +33,22 @@ output "task_role_arns" {
   value       = { for k, v in aws_iam_role.task : k => v.arn }
 }
 
+output "acm_validation_records" {
+  description = "CNAMEs to add (DNS only) so ACM can validate and renew the ALB certificate."
+  value = local.managed_cert ? {
+    for o in aws_acm_certificate.alb[0].domain_validation_options : o.domain_name => {
+      name  = o.resource_record_name
+      type  = o.resource_record_type
+      value = o.resource_record_value
+    }
+  } : {}
+}
+
+output "acm_certificate_status" {
+  description = "Status of the managed ALB certificate (PENDING_VALIDATION / ISSUED), or null."
+  value       = one(aws_acm_certificate.alb[*].status)
+}
+
 output "env_bucket" {
   description = "Per-region bucket holding <service>.env files (null if no service uses env_file)."
   value       = one(module.env_bucket[*].id)

@@ -69,6 +69,22 @@ variable "certificate_arn" {
   default     = null
 }
 
+variable "acm_domains" {
+  description = "Domains for a module-managed, DNS-validated ACM certificate ([] = none)."
+  type        = list(string)
+  default     = []
+}
+
+variable "managed_https" {
+  description = "Use the managed certificate (acm_domains) for the HTTPS listener. Set once it's validated."
+  type        = bool
+  default     = false
+  validation {
+    condition     = !var.managed_https || length(var.acm_domains) > 0
+    error_message = "managed_https needs acm_domains."
+  }
+}
+
 variable "ssl_policy" {
   description = "TLS policy for the HTTPS listener."
   type        = string

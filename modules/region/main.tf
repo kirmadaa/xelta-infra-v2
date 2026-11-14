@@ -118,6 +118,8 @@ module "ecs" {
   edge                    = var.ecs.edge
   service_discovery_ns    = var.ecs.service_discovery_namespace
   certificate_arn         = var.certificate_arn
+  acm_domains             = var.ecs.acm_domains
+  managed_https           = var.ecs.https
   ssm_parameter_prefix    = var.ssm_parameter_prefix
   schedule                = var.ecs_schedule
   services                = local.ecs_services

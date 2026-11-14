@@ -77,6 +77,8 @@ variable "ecs" {
     alb_idle_timeout        = number
     alb_deletion_protection = bool
     ssl_policy              = string
+    acm_domains             = list(string)
+    https                   = bool
     edge = object({
       mode            = string
       gateway_service = string

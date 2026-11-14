@@ -26,6 +26,7 @@ output "regions" {
       ecr_repository_urls = m.ecr_repository_urls
       ecs_env_bucket      = m.env_bucket
       ecs_namespace       = m.service_discovery_namespace
+      acm_status          = m.acm_certificate_status
     }
   }
 }
@@ -33,4 +34,11 @@ output "regions" {
 output "ssm_parameter_prefix" {
   description = "SSM path under which this environment's app secrets must be created."
   value       = local.ssm_prefix
+}
+
+output "acm_validation_records" {
+  description = "Add these at your DNS (Cloudflare: CNAME, DNS only) so ACM validates and renews the ALB certificates. ACM uses the same record for a domain in every region of an account."
+  value = distinct(flatten([
+    for r, m in local.region_modules : [for d, rec in m.acm_validation_records : merge(rec, { domain = d })]
+  ]))
 }

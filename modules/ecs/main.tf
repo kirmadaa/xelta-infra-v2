@@ -7,7 +7,9 @@ terraform {
 }
 
 locals {
-  https   = var.certificate_arn != null
+  managed_cert = length(var.acm_domains) > 0
+  # Known at plan time (drives counts); the ARN itself comes from local.cert_arn.
+  https   = var.certificate_arn != null || (var.managed_https && local.managed_cert)
   gateway = var.edge.mode == "gateway"
 
   # Services behind the ALB: all of them (mode "alb", one listener rule each), or
@@ -280,6 +282,36 @@ resource "aws_lb_target_group" "service" {
   }
 }
 
+# ------------------------------------------------------------------ TLS certificate (optional, managed)
+resource "aws_acm_certificate" "alb" {
+  count                     = local.managed_cert ? 1 : 0
+  domain_name               = var.acm_domains[0]
+  subject_alternative_names = slice(var.acm_domains, 1, length(var.acm_domains))
+  validation_method         = "DNS"
+  key_algorithm             = "RSA_2048"
+  tags                      = merge(var.tags, { Name = "${var.name}-alb" })
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+# Waits for the DNS validation records (added at Cloudflare) before the listener uses the cert.
+resource "aws_acm_certificate_validation" "alb" {
+  count           = local.managed_cert && var.managed_https ? 1 : 0
+  certificate_arn = aws_acm_certificate.alb[0].arn
+
+  timeouts {
+    create = "30m"
+  }
+}
+
+locals {
+  cert_arn = var.certificate_arn != null ? var.certificate_arn : (
+    local.managed_cert && var.managed_https ? aws_acm_certificate_validation.alb[0].certificate_arn : null
+  )
+}
+
 resource "aws_lb_listener" "http" {
   #checkov:skip=CKV_AWS_2:redirects to HTTPS whenever a certificate is configured; HTTP-only only for envs without a cert
   #checkov:skip=CKV_AWS_103:no TLS on this listener; the HTTPS listener enforces a TLS 1.2+ policy
@@ -318,7 +350,7 @@ resource "aws_lb_listener" "https" {
   port              = 443
   protocol          = "HTTPS"
   ssl_policy        = var.ssl_policy
-  certificate_arn   = var.certificate_arn
+  certificate_arn   = local.cert_arn
 
   default_action {
     type             = local.gateway ? "forward" : "fixed-response"
