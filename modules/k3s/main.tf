@@ -272,7 +272,6 @@ resource "aws_autoscaling_group" "server" {
   max_size                  = 1
   desired_capacity          = 1
   vpc_zone_identifier       = [var.subnet_ids[0]]
-  target_group_arns         = var.target_group_arns
   health_check_type         = "EC2"
   health_check_grace_period = 300
 
@@ -312,7 +311,6 @@ resource "aws_autoscaling_group" "agent" {
   max_size                  = var.config.agent_max
   desired_capacity          = var.config.agent_min
   vpc_zone_identifier       = var.subnet_ids
-  target_group_arns         = var.target_group_arns
   health_check_type         = "EC2"
   health_check_grace_period = 300
   capacity_rebalance        = true

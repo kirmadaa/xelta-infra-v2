@@ -80,13 +80,17 @@ variable "ssl_policy" {
 }
 
 variable "edge" {
-  description = "Edge routing: mode \"alb\" (per-service ALB rules) or \"kong\" (ALB -> Kong NodePorts on k3s)."
+  description = "Edge routing: mode \"alb\" (per-service ALB rules) or \"gateway\" (ALB default -> gateway_service, e.g. Kong)."
   type = object({
-    mode                  = string
-    kong_proxy_node_port  = number
-    kong_status_node_port = number
+    mode            = string
+    gateway_service = string
   })
-  default = { mode = "alb", kong_proxy_node_port = 30080, kong_status_node_port = 30100 }
+  default = { mode = "alb", gateway_service = "kong" }
+
+  validation {
+    condition     = contains(["alb", "gateway"], var.edge.mode)
+    error_message = "edge.mode must be \"alb\" or \"gateway\"."
+  }
 }
 
 variable "service_discovery_ns" {
@@ -135,6 +139,7 @@ variable "services" {
     scale_in_cooldown         = number
     scale_out_cooldown        = number
     health_check_path         = string
+    health_check_port         = number
     health_check_matcher      = string
     health_check_grace_period = number
     host_headers              = list(string)

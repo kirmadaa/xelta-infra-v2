@@ -44,16 +44,12 @@ probes:
 
 terminationGracePeriodSeconds: 60
 
+# Kong runs on ECS and reaches k3s services through a fixed NodePort on the k3s
+# server (gateway_routes upstream "k3s:<nodePort>" in tfvars). null = ClusterIP only
+# (internal service). Allocations: k8s/README.md.
 service:
   port: 80
-
-ingress:
-  enabled: false
-  host: ""
-  paths: ["/"]
-  stripPath: false
-  readTimeoutMs: 120000
-  annotations: {}
+  nodePort: null
 
 pdb:
   enabled: true

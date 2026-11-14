@@ -7,11 +7,19 @@ terraform {
 }
 
 locals {
-  https = var.certificate_arn != null
-  kong  = var.edge.mode == "kong"
+  https   = var.certificate_arn != null
+  gateway = var.edge.mode == "gateway"
 
-  # Per-service ALB target groups / rules exist only when the ALB routes directly.
-  alb_services = local.kong ? {} : var.services
+  # Services behind the ALB: all of them (mode "alb", one listener rule each), or
+  # only the gateway (mode "gateway", the listener's default action). Everything
+  # else is reached through Cloud Map.
+  alb_services  = local.gateway ? { for k, v in var.services : k => v if k == var.edge.gateway_service } : var.services
+  rule_services = local.gateway ? {} : var.services
+
+  # ALB -> task ports: traffic port + a separate health-check port if set.
+  alb_task_ports = toset(flatten([
+    for k, v in local.alb_services : compact([tostring(v.container_port), v.health_check_port == null ? "" : tostring(v.health_check_port)])
+  ]))
 
   env_file_services = { for k, v in var.services : k => v if v.env_file }
   env_bucket_name   = "${var.name}-env-${var.account_id}"
@@ -203,10 +211,21 @@ resource "aws_security_group" "tasks" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "tasks_from_alb" {
-  description                  = "Container port from the ALB"
-  for_each                     = { for k, v in local.alb_services : tostring(v.container_port) => v... }
+  description                  = "Container / health-check port from the ALB"
+  for_each                     = local.alb_task_ports
   security_group_id            = aws_security_group.tasks.id
   referenced_security_group_id = aws_security_group.alb.id
+  from_port                    = tonumber(each.key)
+  to_port                      = tonumber(each.key)
+  ip_protocol                  = "tcp"
+}
+
+# Task -> task (the gateway reaching FE/BE through Cloud Map).
+resource "aws_vpc_security_group_ingress_rule" "tasks_from_tasks" {
+  description                  = "Container port from other ECS tasks (gateway -> services)"
+  for_each                     = local.gateway ? toset([for k, v in var.services : tostring(v.container_port) if k != var.edge.gateway_service]) : toset([])
+  security_group_id            = aws_security_group.tasks.id
+  referenced_security_group_id = aws_security_group.tasks.id
   from_port                    = tonumber(each.key)
   to_port                      = tonumber(each.key)
   ip_protocol                  = "tcp"
@@ -245,6 +264,7 @@ resource "aws_lb_target_group" "service" {
   deregistration_delay = each.value.deregistration_delay
 
   health_check {
+    port                = each.value.health_check_port == null ? "traffic-port" : tostring(each.value.health_check_port)
     path                = each.value.health_check_path
     matcher             = each.value.health_check_matcher
     interval            = 15
@@ -260,31 +280,6 @@ resource "aws_lb_target_group" "service" {
   }
 }
 
-# Edge mode "kong": Kong's proxy NodePort on every k3s node (the k3s ASGs register
-# here). Health = Kong's readiness endpoint on its status NodePort.
-resource "aws_lb_target_group" "kong" {
-  #checkov:skip=CKV_AWS_378:TLS terminates at the ALB; ALB -> Kong traffic stays inside the VPC
-  count                = local.kong ? 1 : 0
-  name                 = substr("${var.name}-kong", 0, 32)
-  port                 = var.edge.kong_proxy_node_port
-  protocol             = "HTTP"
-  target_type          = "instance"
-  vpc_id               = var.vpc_id
-  deregistration_delay = 30
-
-  health_check {
-    port                = tostring(var.edge.kong_status_node_port)
-    path                = "/status/ready"
-    matcher             = "200"
-    interval            = 15
-    timeout             = 5
-    healthy_threshold   = 2
-    unhealthy_threshold = 3
-  }
-
-  tags = merge(var.tags, { Name = "${var.name}-kong" })
-}
-
 resource "aws_lb_listener" "http" {
   #checkov:skip=CKV_AWS_2:redirects to HTTPS whenever a certificate is configured; HTTP-only only for envs without a cert
   #checkov:skip=CKV_AWS_103:no TLS on this listener; the HTTPS listener enforces a TLS 1.2+ policy
@@ -293,8 +288,8 @@ resource "aws_lb_listener" "http" {
   protocol          = "HTTP"
 
   default_action {
-    type             = local.https ? "redirect" : (local.kong ? "forward" : "fixed-response")
-    target_group_arn = !local.https && local.kong ? aws_lb_target_group.kong[0].arn : null
+    type             = local.https ? "redirect" : (local.gateway ? "forward" : "fixed-response")
+    target_group_arn = !local.https && local.gateway ? aws_lb_target_group.service[var.edge.gateway_service].arn : null
 
     dynamic "redirect" {
       for_each = local.https ? [1] : []
@@ -306,7 +301,7 @@ resource "aws_lb_listener" "http" {
     }
 
     dynamic "fixed_response" {
-      for_each = !local.https && !local.kong ? [1] : []
+      for_each = !local.https && !local.gateway ? [1] : []
       content {
         content_type = "text/plain"
         message_body = "not found"
@@ -326,11 +321,11 @@ resource "aws_lb_listener" "https" {
   certificate_arn   = var.certificate_arn
 
   default_action {
-    type             = local.kong ? "forward" : "fixed-response"
-    target_group_arn = local.kong ? aws_lb_target_group.kong[0].arn : null
+    type             = local.gateway ? "forward" : "fixed-response"
+    target_group_arn = local.gateway ? aws_lb_target_group.service[var.edge.gateway_service].arn : null
 
     dynamic "fixed_response" {
-      for_each = local.kong ? [] : [1]
+      for_each = local.gateway ? [] : [1]
       content {
         content_type = "text/plain"
         message_body = "not found"
@@ -341,7 +336,7 @@ resource "aws_lb_listener" "https" {
 }
 
 resource "aws_lb_listener_rule" "service" {
-  for_each     = local.alb_services
+  for_each     = local.rule_services
   listener_arn = local.https ? aws_lb_listener.https[0].arn : aws_lb_listener.http.arn
   priority     = each.value.listener_priority
 
@@ -450,7 +445,7 @@ resource "aws_ecs_service" "service" {
   cluster                            = aws_ecs_cluster.this.id
   task_definition                    = aws_ecs_task_definition.service[each.key].arn
   desired_count                      = each.value.min_count
-  health_check_grace_period_seconds  = local.kong ? null : each.value.health_check_grace_period
+  health_check_grace_period_seconds  = contains(keys(local.alb_services), each.key) ? each.value.health_check_grace_period : null
   enable_execute_command             = each.value.enable_execute_command
   propagate_tags                     = "SERVICE"
   deployment_minimum_healthy_percent = 100
@@ -476,7 +471,7 @@ resource "aws_ecs_service" "service" {
   }
 
   dynamic "load_balancer" {
-    for_each = local.kong ? [] : [1]
+    for_each = contains(keys(local.alb_services), each.key) ? [1] : []
     content {
       target_group_arn = aws_lb_target_group.service[each.key].arn
       container_name   = each.key
@@ -500,7 +495,7 @@ resource "aws_ecs_service" "service" {
     ignore_changes = [desired_count]
   }
 
-  depends_on = [aws_lb_listener_rule.service, aws_ecs_cluster_capacity_providers.this]
+  depends_on = [aws_lb_listener.http, aws_lb_listener.https, aws_lb_listener_rule.service, aws_ecs_cluster_capacity_providers.this]
 }
 
 # ------------------------------------------------------------------ autoscaling

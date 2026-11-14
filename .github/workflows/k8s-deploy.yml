@@ -20,7 +20,7 @@ on:
         default: all
         required: true
       platform:
-        description: Deploy platform (Kong, Valkey, edge routes)
+        description: Deploy platform (Valkey, namespaces)
         type: boolean
         default: true
       apps:
@@ -152,14 +152,13 @@ jobs:
           done
           if [ "$DEPLOY_PLATFORM" = "true" ]; then
             wait_for statefulset/valkey platform 5m
-            wait_for deployment/kong-kong kong 10m
           fi
           for app in $APP_NAMES; do
             wait_for "deployment/$app" apps 10m
           done
           echo "== nodes"; $K get nodes -o wide
           echo "== pods"; $K get pods -A -o wide | grep -Ev '^kube-system .*(Completed)' || true
-          echo "== ingresses"; $K get ingress -A
+          echo "== services"; $K get svc -A --field-selector spec.type=NodePort
           SCRIPT
           {
             printf 'export REGION=%q BUCKET=%q FILES=%q APP_NAMES=%q DEPLOY_PLATFORM=%q\n' \

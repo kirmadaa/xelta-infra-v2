@@ -38,7 +38,7 @@ vpc_peering = {
 # Repo names are per account+region; dev/prep reuse these if they share the account.
 ecr = {
   enabled          = true
-  repositories     = ["app-xelta-frontend", "app-xelta", "xelta-view"] # add k3s service repos here too
+  repositories     = ["app-xelta-frontend", "app-xelta", "kong", "xelta-view"] # add k3s service repos here too
   keep_last_images = 50
 }
 
@@ -50,11 +50,45 @@ ecs = {
   alb_idle_timeout        = 120
   # alb_ingress_cidrs     = [ ...Cloudflare IP ranges... ]   # lock ALB to Cloudflare
 
-  # Kong (on k3s) is the single entry point: ALB -> Kong NodePort -> ECS (Cloud Map) / k3s services.
-  edge = { mode = "kong" }
+  # Kong (ECS service "kong") is the single entry point: ALB -> Kong -> ECS (Cloud Map) / k3s NodePorts.
+  edge = { mode = "gateway", gateway_service = "kong" }
 }
 
 ecs_services = {
+  # API gateway: the ALB's default target. Routes: gateway_routes below.
+  kong = {
+    ecr_repository    = "kong" # mirror of the official image (build-image -> kong)
+    image_tag         = "3.9.4"
+    container_port    = 8000
+    cpu               = 1024
+    memory            = 2048
+    health_check_path = "/status/ready"
+    health_check_port = 8100
+    listener_priority = 1 # unused in gateway mode
+
+    min_count        = 2
+    max_count        = 20
+    on_demand_base   = 2 # the gateway keeps On-Demand tasks under any Spot reclaim
+    on_demand_weight = 1
+    spot_weight      = 4
+    cpu_target       = 70
+
+    environment = {
+      KONG_DATABASE               = "off"
+      KONG_PROXY_LISTEN           = "0.0.0.0:8000"
+      KONG_STATUS_LISTEN          = "0.0.0.0:8100"
+      KONG_ADMIN_LISTEN           = "off"
+      KONG_PROXY_ACCESS_LOG       = "/dev/stdout"
+      KONG_PROXY_ERROR_LOG        = "/dev/stderr"
+      KONG_NGINX_WORKER_PROCESSES = "auto"
+      KONG_TRUSTED_IPS            = "0.0.0.0/0,::/0" # ALB (behind Cloudflare) sets X-Forwarded-For
+      KONG_REAL_IP_HEADER         = "X-Forwarded-For"
+      KONG_REAL_IP_RECURSIVE      = "on"
+      KONG_HEADERS                = "off"
+      KONG_DNS_ORDER              = "LAST,A,CNAME" # Cloud Map serves A records
+    }
+  }
+
   frontend = {
     ecr_repository    = "app-xelta-frontend"
     image_tag         = "v0.1.0" # TODO: release tag pushed by the service CI
@@ -99,6 +133,23 @@ ecs_services = {
     env_file    = true # s3://<name>-env-<account>/backend.env in each region
     environment = { NODE_ENV = "production" }
     # secrets   = { MONGODB_URI = "/xelta/prod/backend/MONGODB_URI" }
+  }
+}
+
+# ---------------------------------------------------------------- Kong routes (ALB -> Kong -> upstream)
+gateway_routes = {
+  frontend = {
+    hosts    = ["app.example.com"] # TODO: real hostname
+    upstream = "ecs:frontend"
+  }
+  backend = {
+    hosts    = ["api.example.com"] # TODO: real hostname
+    upstream = "ecs:backend"
+  }
+  "xelta-view" = {
+    hosts           = ["agent.example.com"] # TODO: real hostname
+    upstream        = "k3s:30081"           # k8s/apps/xelta-view: service.nodePort
+    read_timeout_ms = 300000
   }
 }
 

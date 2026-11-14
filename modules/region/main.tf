@@ -14,6 +14,34 @@ locals {
   ecr_registry = "${local.account_id}.dkr.ecr.${var.region}.amazonaws.com"
   tags         = merge(var.tags, { Region = var.region })
 
+  gateway = var.ecs.edge.mode == "gateway" ? var.ecs.edge.gateway_service : null
+
+  # Kong DB-less config (format 3.0) for this region: upstreams resolve to the
+  # ECS service's Cloud Map name or the k3s server's NodePort.
+  kong_config = jsonencode({
+    _format_version = "3.0"
+    services = [
+      for name, r in var.gateway_routes : {
+        name = name
+        url = (
+          startswith(r.upstream, "ecs:")
+          ? "http://${trimprefix(r.upstream, "ecs:")}.${var.ecs.service_discovery_namespace}:${var.ecs_services[trimprefix(r.upstream, "ecs:")].container_port}"
+          : "http://${module.k3s.server_fqdn}:${trimprefix(r.upstream, "k3s:")}"
+        )
+        connect_timeout = 5000
+        read_timeout    = r.read_timeout_ms
+        write_timeout   = r.read_timeout_ms
+        routes = [{
+          name          = name
+          hosts         = r.hosts
+          paths         = r.paths
+          strip_path    = r.strip_path
+          preserve_host = true
+        }]
+      }
+    ]
+  })
+
   # Resolve images (ECR repo name -> regional URI) and secrets (SSM name -> ARN) per region.
   ecs_services = {
     for name, s in var.ecs_services : name => {
@@ -41,7 +69,12 @@ locals {
       host_headers              = s.host_headers
       path_patterns             = s.path_patterns
       listener_priority         = s.listener_priority
-      environment               = merge({ AWS_REGION = var.region, DEPLOY_REGION = var.region }, s.environment)
+      health_check_port         = s.health_check_port
+      environment = merge(
+        { AWS_REGION = var.region, DEPLOY_REGION = var.region },
+        s.environment,
+        name == local.gateway ? { KONG_DECLARATIVE_CONFIG_STRING = local.kong_config } : {},
+      )
       secret_arns = {
         for env_name, param in s.secrets :
         env_name => "arn:aws:ssm:${var.region}:${local.account_id}:parameter${param}"
@@ -103,7 +136,6 @@ module "k3s" {
   ssm_parameter_prefix = var.ssm_parameter_prefix
   schedule             = var.k3s_schedule
   config               = var.k3s
-  target_group_arns    = module.ecs.kong_target_group_arns
   tags                 = local.tags
 }
 
@@ -129,7 +161,7 @@ resource "aws_vpc_security_group_ingress_rule" "k3s_nodeports_from_ecs" {
   description                  = "NodePorts from ECS tasks"
 }
 
-# ALB -> k3s NodePorts (Kong proxy + status in edge mode "kong"; other ALB rules later).
+# ALB -> k3s NodePorts (lets you add ALB listener rules that target k3s services later).
 resource "aws_vpc_security_group_ingress_rule" "k3s_nodeports_from_alb" {
   security_group_id            = module.k3s.security_group_id
   referenced_security_group_id = module.ecs.alb_security_group_id

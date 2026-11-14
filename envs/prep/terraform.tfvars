@@ -29,11 +29,45 @@ ecs = {
   container_insights = false
   log_retention_days = 7
 
-  # Kong (on k3s) is the single entry point: ALB -> Kong NodePort -> ECS (Cloud Map) / k3s services.
-  edge = { mode = "kong" }
+  # Kong (ECS service "kong") is the single entry point: ALB -> Kong -> ECS (Cloud Map) / k3s NodePorts.
+  edge = { mode = "gateway", gateway_service = "kong" }
 }
 
 ecs_services = {
+  # API gateway: the ALB's default target. Routes: gateway_routes below.
+  kong = {
+    ecr_repository    = "kong" # mirror of the official image (build-image -> kong)
+    image_tag         = "3.9.4"
+    container_port    = 8000
+    cpu               = 512
+    memory            = 1024
+    health_check_path = "/status/ready"
+    health_check_port = 8100
+    listener_priority = 1 # unused in gateway mode
+
+    min_count        = 1
+    max_count        = 20
+    on_demand_base   = 1 # the gateway keeps On-Demand tasks under any Spot reclaim
+    on_demand_weight = 1
+    spot_weight      = 4
+    cpu_target       = 70
+
+    environment = {
+      KONG_DATABASE               = "off"
+      KONG_PROXY_LISTEN           = "0.0.0.0:8000"
+      KONG_STATUS_LISTEN          = "0.0.0.0:8100"
+      KONG_ADMIN_LISTEN           = "off"
+      KONG_PROXY_ACCESS_LOG       = "/dev/stdout"
+      KONG_PROXY_ERROR_LOG        = "/dev/stderr"
+      KONG_NGINX_WORKER_PROCESSES = "auto"
+      KONG_TRUSTED_IPS            = "0.0.0.0/0,::/0" # ALB (behind Cloudflare) sets X-Forwarded-For
+      KONG_REAL_IP_HEADER         = "X-Forwarded-For"
+      KONG_REAL_IP_RECURSIVE      = "on"
+      KONG_HEADERS                = "off"
+      KONG_DNS_ORDER              = "LAST,A,CNAME" # Cloud Map serves A records
+    }
+  }
+
   frontend = {
     ecr_repository    = "app-xelta-frontend"
     image_tag         = "v0.1.0" # TODO: tag pushed by the service CI (e.g. git SHA)
@@ -72,6 +106,18 @@ ecs_services = {
     cpu_target       = 80
 
     env_file = true # s3://<name>-env-<account>/backend.env in each region
+  }
+}
+
+# ---------------------------------------------------------------- Kong routes (ALB -> Kong -> upstream)
+gateway_routes = {
+  frontend = {
+    hosts    = ["app.example.com"] # TODO: real hostname
+    upstream = "ecs:frontend"
+  }
+  backend = {
+    hosts    = ["api.example.com"] # TODO: real hostname
+    upstream = "ecs:backend"
   }
 }
 

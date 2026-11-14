@@ -80,12 +80,6 @@ variable "config" {
   })
 }
 
-variable "target_group_arns" {
-  description = "Load balancer target groups both ASGs register in (e.g. Kong's NodePort target group)."
-  type        = list(string)
-  default     = []
-}
-
 variable "tags" {
   description = "Tags applied to resources in this module."
   type        = map(string)

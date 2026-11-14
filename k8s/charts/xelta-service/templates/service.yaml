@@ -5,10 +5,11 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "xs.labels" . | nindent 4 }}
-  annotations:
-    konghq.com/read-timeout: {{ .Values.ingress.readTimeoutMs | quote }}
-    konghq.com/write-timeout: {{ .Values.ingress.readTimeoutMs | quote }}
 spec:
+  {{- if .Values.service.nodePort }}
+  type: NodePort
+  externalTrafficPolicy: Cluster
+  {{- end }}
   selector:
     app.kubernetes.io/name: {{ include "xs.name" . }}
     app.kubernetes.io/component: api
@@ -16,3 +17,7 @@ spec:
     - name: http
       port: {{ .Values.service.port }}
       targetPort: http
+      {{- with .Values.service.nodePort }}
+      {{- if or (lt (int .) 30000) (gt (int .) 32767) }}{{ fail "service.nodePort must be in 30000-32767" }}{{ end }}
+      nodePort: {{ . }}
+      {{- end }}

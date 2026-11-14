@@ -5,16 +5,18 @@ name: build-image
 #   - ECS services (FE/BE) run on Fargate (+ Spot)  -> linux/amd64
 #   - k3s services run on Graviton                   -> linux/arm64 (native arm runner)
 # The FE injects NEXT_PUBLIC_* at container start, so one image serves all regions.
+# service "kong" mirrors the official image kong:<ref> (e.g. 3.9.4) instead of building,
+# so Fargate never pulls from Docker Hub (rate limits).
 on:
   workflow_dispatch:
     inputs:
       service:
-        description: Service repo (matchbest-group/<service>)
+        description: Service repo (matchbest-group/<service>), or kong (mirror)
         type: choice
-        options: [app-xelta-frontend, app-xelta, xelta-view]
+        options: [app-xelta-frontend, app-xelta, xelta-view, kong]
         required: true
       ref:
-        description: Branch, tag or commit to build (e.g. deploy/prod)
+        description: Branch, tag or commit to build (e.g. deploy/prod); for kong the image version (e.g. 3.9.4)
         type: string
         required: true
       environment:
@@ -43,6 +45,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: check token
+        if: inputs.service != 'kong'
         env:
           HAS_TOKEN: ${{ secrets.SERVICE_REPOS_TOKEN != '' }}
         run: |
@@ -57,6 +60,7 @@ jobs:
           path: infra
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.service != 'kong'
         with:
           repository: matchbest-group/${{ inputs.service }}
           ref: ${{ inputs.ref }}
@@ -66,8 +70,15 @@ jobs:
 
       - name: resolve tag and regions
         id: meta
+        env:
+          REF: ${{ inputs.ref }}
         run: |
-          TAG="$(git -C src rev-parse --short=12 HEAD)"
+          if [ "$SERVICE" = "kong" ]; then
+            [[ "$REF" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::kong ref must be an exact version like 3.9.4"; exit 1; }
+            TAG="$REF"
+          else
+            TAG="$(git -C src rev-parse --short=12 HEAD)"
+          fi
           # Regions = keys of the env's regions map (live/variables.tf: regions["<region>"] = {...}).
           REGIONS="$(grep -oE '^  "[a-z]{2}-[a-z]+-[0-9]" = \{' "infra/envs/${ENVIRONMENT}/terraform.tfvars" | grep -oE '[a-z]{2}-[a-z]+-[0-9]' | tr '\n' ' ')"
           [ -n "$REGIONS" ] || { echo "::error::no regions found for ${ENVIRONMENT}"; exit 1; }
@@ -80,6 +91,7 @@ jobs:
           echo "tag $TAG, platform $PLATFORM, regions: $REGIONS"
 
       - name: docker build
+        if: inputs.service != 'kong'
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           PLATFORM: ${{ steps.meta.outputs.platform }}
@@ -88,6 +100,15 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/matchbest-group/${SERVICE}" \
             --label "org.opencontainers.image.revision=$(git -C src rev-parse HEAD)" \
             -t "local/${SERVICE}:${TAG}" src
+
+      - name: mirror kong
+        if: inputs.service == 'kong'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          PLATFORM: ${{ steps.meta.outputs.platform }}
+        run: |
+          docker pull --platform "$PLATFORM" "docker.io/library/kong:${TAG}"
+          docker tag "docker.io/library/kong:${TAG}" "local/kong:${TAG}"
 
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
@@ -120,6 +141,7 @@ jobs:
             echo
             case "$SERVICE" in
               xelta-view) echo "Deploy: k8s-deploy, apps = \`${SERVICE}=${TAG}\`" ;;
+              kong) echo "Deploy: ecs_services.kong.image_tag = \"${TAG}\" in tfvars, then terraform-deploy" ;;
               *) echo "Deploy: set \`image_tag = \"${TAG}\"\` for this service in envs/${ENVIRONMENT}/terraform.tfvars and apply" ;;
             esac
           } >> "$GITHUB_STEP_SUMMARY"

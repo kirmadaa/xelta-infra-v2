@@ -1,36 +1,45 @@
-# k8s: Kong, Valkey and the k3s services
+# k8s: Valkey and the k3s services
 
 ```
-Cloudflare -> ALB (per region) -> Kong proxy (NodePort 30080 on every k3s node)
-                                    |- app.*   -> frontend.ecs.internal:3000  (ECS, Cloud Map)
-                                    |- api.*   -> backend.ecs.internal:5000   (ECS, Cloud Map)
-                                    `- <svc>.* -> k3s Service (apps namespace)
+Cloudflare -> ALB (per region) -> Kong (ECS service "kong", min 2 On-Demand tasks, multi-AZ)
+                                    |- app.*   -> frontend.ecs.internal:3000   (ECS, Cloud Map)
+                                    |- api.*   -> backend.ecs.internal:5000    (ECS, Cloud Map)
+                                    `- agent.* -> server.<name>.k3s.internal:30081 -> xelta-view (k3s)
 Valkey (queue/cache, k3s server node):
   k3s pods:  valkey.platform.svc.cluster.local:6379
   ECS tasks: server.<name>.k3s.internal:30379  (e.g. server.xelta-prod-aps1.k3s.internal)
 ```
 
-`ecs.edge.mode = "kong"` in tfvars makes the ALB forward everything to Kong.
-Kong's readiness endpoint on NodePort 30100 is the ALB health check.
+Kong runs on ECS next to the FE/BE, so the gateway stays up even if the k3s node goes down.
+Its routes are `gateway_routes` in `envs/<env>/terraform.tfvars`. Terraform renders them
+into Kong's DB-less config for each region, so a route change is a PR plus `terraform-deploy`.
+A k3s service is exposed to Kong with a fixed NodePort (`service.nodePort` in its values).
+
+**NodePort allocations** (keep unique per cluster):
+
+| Port | Service |
+|---|---|
+| 30081 | xelta-view |
+| 30379 | Valkey (for ECS tasks) |
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `platform/kong.yaml` | Kong Gateway 3.9 (DB-less) + Kong Ingress Controller, as a k3s `HelmChart` |
-| `platform/valkey.yaml` | Valkey 9.1, AOF on, `noeviction`, data on the server's persistent EBS volume |
-| `platform/edge.yaml` | Kong routes to the ECS FE/BE (`ExternalName` services + Ingress) |
-| `charts/xelta-service` | One Helm chart for every k3s service (API, optional workers, HPA, PDB, Kong Ingress) |
+| `platform/valkey.yaml` | Valkey 9.1: AOF on, `noeviction`, data on the server's persistent EBS volume |
+| `platform/namespaces.yaml` | The `apps` namespace |
+| `charts/xelta-service` | One Helm chart for every k3s service (API, optional workers, Service/NodePort, HPA, PDB) |
 | `apps/<app>/values.yaml` | The app's settings; `values-<env>.yaml` enables it in that env |
-| `envs/<env>.env` | Hostnames, NodePorts and Valkey sizing for `platform/*.yaml` |
+| `envs/<env>.env` | Valkey sizing and NodePort for `platform/*.yaml` |
 
 ## Deploy
 
 1. **Image:** Actions → `build-image` → service + ref. The image is pushed to every
    region's ECR, tagged with the commit (12 chars). The run summary shows the tag.
-   - ECS services: set `image_tag` in `envs/<env>/terraform.tfvars`, then `terraform-deploy`.
+   `service = kong, ref = 3.9.4` mirrors the official Kong image instead.
+   - ECS services (Kong, FE, BE): set `image_tag` in `envs/<env>/terraform.tfvars`, then `terraform-deploy`.
    - k3s services: Actions → `k8s-deploy` → `apps = "xelta-view=<tag>"`.
-2. **Platform** (Kong, Valkey, routes): `k8s-deploy` with `platform` checked. Safe to re-run.
+2. **Platform** (Valkey): `k8s-deploy` with `platform` checked. Safe to re-run.
 
 `k8s-deploy` renders the manifests (`scripts/k8s-render.sh`), uploads them to the
 region's `xelta-<env>-<short>-k3s-<account>` bucket, and the k3s server copies them
@@ -75,6 +84,7 @@ Use it in `REDIS_URL` (and `NOTIF_REDIS_*` etc.): `redis://default:<password>@<h
 
 1. Add its ECR repo to `ecr.repositories` in the env's tfvars (apply).
 2. Add it to the `service` choices in `.github/workflows/build-image.yml` (arm64 for k3s).
-3. Create `apps/<name>/values.yaml` (port, health path, resources, `ingress`) and
-   `apps/<name>/values-<env>.yaml` (host).
-4. Create its Secret, build, `k8s-deploy` with `apps = "<name>=<tag>"`.
+3. Create `apps/<name>/values.yaml` (port, health path, resources, `service.nodePort`
+   if Kong should route to it) and `apps/<name>/values-<env>.yaml`.
+4. Add a `gateway_routes` entry (`upstream = "k3s:<nodePort>"`) in the env's tfvars and apply.
+5. Create its Secret, build, `k8s-deploy` with `apps = "<name>=<tag>"`.

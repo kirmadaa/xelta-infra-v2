@@ -33,11 +33,6 @@ output "task_role_arns" {
   value       = { for k, v in aws_iam_role.task : k => v.arn }
 }
 
-output "kong_target_group_arns" {
-  description = "Kong NodePort target group (edge mode \"kong\"), for the k3s ASGs; empty otherwise."
-  value       = aws_lb_target_group.kong[*].arn
-}
-
 output "env_bucket" {
   description = "Per-region bucket holding <service>.env files (null if no service uses env_file)."
   value       = one(module.env_bucket[*].id)

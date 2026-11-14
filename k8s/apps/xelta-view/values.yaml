@@ -33,9 +33,9 @@ probes:
   path: /health
   initialDelaySeconds: 40 # matches the Dockerfile HEALTHCHECK start period
 
-ingress:
-  enabled: true
-  readTimeoutMs: 300000 # streaming responses (SSE / video status)
+# Kong (ECS) -> server.<name>.k3s.internal:30081 (gateway_routes "xelta-view" in tfvars).
+service:
+  nodePort: 30081
 
 # The image already runs as its own non-root user (USER appuser, name not uid),
 # so runAsNonRoot can't be verified by the kubelet; keep the rest of the hardening.
