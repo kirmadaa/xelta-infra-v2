@@ -1,6 +1,6 @@
 # Xelta infrastructure (Terraform)
 
-Per region (Mumbai `ap-south-1`, Frankfurt `eu-central-1`, N. Virginia `us-east-1`):
+Per region (Mumbai `ap-south-1`, Paris `eu-west-3`, N. Virginia `us-east-1`; Frankfurt `eu-central-1` is supported but being retired in prod):
 
 | Layer | What runs | Capacity |
 |---|---|---|
@@ -77,7 +77,7 @@ pre-commit install    # run the same checks on every commit
 Everything is in `envs/<env>/terraform.tfvars`:
 
 - **Env-wide:** the `ecs_services.<svc>.*` and `k3s.*` blocks.
-- **One region only:** `regions["eu-central-1"].k3s.*` (counts and disk size, not instance types) / `.ecs_services.<svc>.*`. Fields you leave out inherit the env-wide value.
+- **One region only:** `regions["eu-west-3"].k3s.*` (counts and disk size, not instance types) / `.ecs_services.<svc>.*`. Fields you leave out inherit the env-wide value.
 - **Turn a region on or off:** `regions["us-east-1"].enabled`.
 
 Full list of fields with defaults: `live/variables.tf`.

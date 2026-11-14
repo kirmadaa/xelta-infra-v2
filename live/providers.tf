@@ -6,7 +6,7 @@ locals {
   }, var.extra_tags)
 }
 
-# Terraform can't create providers dynamically, so the three supported regions are
+# Terraform can't create providers dynamically, so the supported regions are
 # declared statically. Turn a region on/off per environment with regions.<r>.enabled.
 
 provider "aws" {
@@ -21,6 +21,15 @@ provider "aws" {
 provider "aws" {
   alias   = "eu_central_1"
   region  = "eu-central-1" # Frankfurt
+  profile = var.aws_profile
+  default_tags {
+    tags = local.default_tags
+  }
+}
+
+provider "aws" {
+  alias   = "eu_west_3"
+  region  = "eu-west-3" # Paris
   profile = var.aws_profile
   default_tags {
     tags = local.default_tags
