@@ -100,13 +100,15 @@ ecs_services = {
 # ---------------------------------------------------------------- k3s: everything else
 k3s = {
   arch = "arm64"
-  # Identical machines in all 3 regions. r8g = Graviton4, memory-optimised (4 vCPU / 32 GiB).
-  server_instance_type  = "r8g.xlarge" # the 1 always-on node per region (control plane + workloads)
+  # Identical machines in all 3 regions. r8g = Graviton4, memory-optimised (2 vCPU / 16 GiB).
+  # Sized for the current EC2 quota (8 On-Demand Standard vCPUs per region).
+  # After a quota increase: move back to r8g.xlarge and raise agent_max.
+  server_instance_type  = "r8g.large" # the 1 always-on node per region (control plane + workloads)
   server_data_volume_gb = 100
 
-  agent_instance_types           = ["r8g.xlarge", "r7g.xlarge", "r8gd.xlarge", "r7gd.xlarge"] # all 4 vCPU / 32 GiB
+  agent_instance_types           = ["r8g.large", "r7g.large", "r8gd.large", "r7gd.large"] # all 2 vCPU / 16 GiB
   agent_min                      = 0
-  agent_max                      = 10
+  agent_max                      = 6 # 3 On-Demand + 3 Spot at 50%: server 2 + 3x2 = 8 On-Demand vCPUs
   agent_on_demand_base           = 0
   agent_on_demand_pct_above_base = 50 # 50% Spot
 
