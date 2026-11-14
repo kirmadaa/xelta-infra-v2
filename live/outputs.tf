@@ -1,0 +1,35 @@
+locals {
+  region_modules = merge(
+    { for m in module.ap_south_1 : "ap-south-1" => m },
+    { for m in module.eu_central_1 : "eu-central-1" => m },
+    { for m in module.us_east_1 : "us-east-1" => m },
+  )
+}
+
+output "regions" {
+  description = "Per-region endpoints and identifiers."
+  value = {
+    for r, m in local.region_modules : r => {
+      vpc_id              = m.vpc_id
+      vpc_cidr            = m.vpc_cidr
+      public_subnet_ids   = m.public_subnet_ids
+      private_subnet_ids  = m.private_subnet_ids
+      alb_dns_name        = m.alb_dns_name
+      ecs_cluster         = m.ecs_cluster_name
+      k3s_cluster         = m.k3s_cluster_name
+      k3s_server_fqdn     = m.k3s_server_fqdn
+      k3s_server_asg      = m.k3s_server_asg_name
+      k3s_agent_asg       = m.k3s_agent_asg_name
+      k3s_security_group  = m.k3s_security_group_id
+      ecs_tasks_sec_group = m.ecs_tasks_security_group_id
+    }
+  }
+}
+
+output "ecr_repository_urls" {
+  value = { for k, v in aws_ecr_repository.this : k => v.repository_url }
+}
+
+output "ssm_parameter_prefix" {
+  value = local.ssm_prefix
+}

@@ -1,0 +1,263 @@
+# =====================================================================
+# Everything below is set per environment in envs/<env>/terraform.tfvars.
+# Defaults here are sane starting points; override what you need.
+# =====================================================================
+
+variable "project" {
+  type    = string
+  default = "xelta"
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{1,11}$", var.project))
+    error_message = "project: lowercase, 2-12 chars (resource names have length limits)."
+  }
+}
+
+variable "environment" {
+  type = string
+  validation {
+    condition     = contains(["dev", "prep", "prod"], var.environment)
+    error_message = "environment must be dev, prep or prod."
+  }
+}
+
+variable "aws_profile" {
+  description = "AWS CLI profile to use (null = default credential chain)."
+  type        = string
+  default     = null
+}
+
+variable "extra_tags" {
+  type    = map(string)
+  default = {}
+}
+
+variable "ssm_parameter_prefix" {
+  description = "SSM path for this env's app secrets. Default: /<project>/<environment>."
+  type        = string
+  default     = null
+}
+
+# ---------------------------------------------------------------- regions
+variable "regions" {
+  description = <<-EOT
+    Per-region settings. Keys: ap-south-1, eu-central-1, us-east-1.
+    Omitted region = disabled. `k3s` and `ecs_services` blocks override the env-wide
+    values below for that region only (any field left out inherits the env value).
+  EOT
+  type = map(object({
+    enabled         = optional(bool, true)
+    vpc_cidr        = string
+    az_count        = optional(number, 2)
+    nat_mode        = optional(string) # null => var.network.nat_mode
+    certificate_arn = optional(string) # ACM cert in that region for the ALB; null => HTTP only
+
+    k3s = optional(object({
+      server_instance_type           = optional(string)
+      server_data_volume_gb          = optional(number)
+      agent_instance_types           = optional(list(string))
+      agent_min                      = optional(number)
+      agent_max                      = optional(number)
+      agent_on_demand_base           = optional(number)
+      agent_on_demand_pct_above_base = optional(number)
+    }), {})
+
+    ecs_services = optional(map(object({
+      image_tag        = optional(string)
+      cpu              = optional(number)
+      memory           = optional(number)
+      min_count        = optional(number)
+      max_count        = optional(number)
+      on_demand_base   = optional(number)
+      on_demand_weight = optional(number)
+      spot_weight      = optional(number)
+      cpu_target       = optional(number)
+      host_headers     = optional(list(string))
+      environment      = optional(map(string)) # merged on top of the env-wide map
+    })), {})
+  }))
+
+  validation {
+    condition     = alltrue([for k in keys(var.regions) : contains(["ap-south-1", "eu-central-1", "us-east-1"], k)])
+    error_message = "regions keys must be ap-south-1, eu-central-1 or us-east-1 (add a provider + module block in live/ to support more)."
+  }
+}
+
+# ---------------------------------------------------------------- network
+variable "network" {
+  type = object({
+    nat_mode           = optional(string, "none") # none | single | per_az
+    enable_s3_endpoint = optional(bool, true)
+  })
+  default = {}
+}
+
+variable "vpc_peering" {
+  description = "Peer ap-south-1 (hub) with each other enabled region (e.g. for your manually-run DB)."
+  type = object({
+    enabled = optional(bool, false)
+  })
+  default = {}
+}
+
+# ---------------------------------------------------------------- off-hours schedule
+variable "schedule" {
+  description = "Scale ECS services and k3s nodes to zero outside working hours (dev/prep cost saver)."
+  type = object({
+    enabled  = optional(bool, false)
+    timezone = optional(string, "Asia/Kolkata")
+    # k3s ASGs use Unix cron (day-of-week 1 = Monday)...
+    asg_scale_down_cron = optional(string, "0 20 * * *")
+    asg_scale_up_cron   = optional(string, "0 8 * * 1-5")
+    # ...ECS (Application Auto Scaling) uses AWS cron (day-of-week 1 = SUNDAY, use names).
+    ecs_scale_down_cron = optional(string, "cron(0 20 * * ? *)")
+    ecs_scale_up_cron   = optional(string, "cron(0 8 ? * MON-FRI *)")
+  })
+  default = {}
+}
+
+# ---------------------------------------------------------------- ECR
+variable "ecr" {
+  description = "ECR repos are account-wide: enable in ONE env per AWS account (or in each env if they are separate accounts)."
+  type = object({
+    enabled              = optional(bool, false)
+    repositories         = optional(list(string), [])
+    image_tag_mutability = optional(string, "MUTABLE")
+    scan_on_push         = optional(bool, true)
+    keep_last_images     = optional(number, 30)
+    replicate            = optional(bool, true) # to every other enabled region
+  })
+  default = {}
+}
+
+# ---------------------------------------------------------------- ECS (FE + BE)
+variable "ecs" {
+  type = object({
+    container_insights      = optional(bool, false)
+    log_retention_days      = optional(number, 14)
+    alb_ingress_cidrs       = optional(list(string), ["0.0.0.0/0"])
+    alb_idle_timeout        = optional(number, 60)
+    alb_deletion_protection = optional(bool, false)
+    ssl_policy              = optional(string, "ELBSecurityPolicy-TLS13-1-2-2021-06")
+  })
+  default = {}
+}
+
+variable "ecs_services" {
+  description = "Fargate services (FE/BE). Defaults = first task On-Demand, then 20% On-Demand / 80% Spot, min 2 tasks, scale at 80% CPU."
+  type = map(object({
+    # Image: either `image` (full URI incl. tag) or `ecr_repository` + `image_tag`
+    # (resolved to this account's ECR registry in each region).
+    image          = optional(string)
+    ecr_repository = optional(string)
+    image_tag      = optional(string, "latest")
+
+    container_port   = number
+    cpu              = optional(number, 512)
+    memory           = optional(number, 1024)
+    cpu_architecture = optional(string, "X86_64") # Fargate Spot does NOT support ARM64
+    command          = optional(list(string), [])
+
+    min_count        = optional(number, 2)
+    max_count        = optional(number, 10)
+    on_demand_base   = optional(number, 1)
+    on_demand_weight = optional(number, 1)
+    spot_weight      = optional(number, 4)
+
+    cpu_target         = optional(number, 80)
+    memory_target      = optional(number) # null = no memory policy
+    scale_in_cooldown  = optional(number, 300)
+    scale_out_cooldown = optional(number, 60)
+
+    health_check_path         = optional(string, "/")
+    health_check_matcher      = optional(string, "200-399")
+    health_check_grace_period = optional(number, 60)
+
+    host_headers      = optional(list(string), [])
+    path_patterns     = optional(list(string), [])
+    listener_priority = number
+
+    environment            = optional(map(string), {})
+    secrets                = optional(map(string), {}) # ENV_NAME => SSM parameter name (must exist in every enabled region)
+    stop_timeout           = optional(number, 120)
+    deregistration_delay   = optional(number, 30)
+    enable_execute_command = optional(bool, true)
+    task_role_policy_arns  = optional(list(string), [])
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for s in var.ecs_services : s.image != null || s.ecr_repository != null])
+    error_message = "Each ECS service needs `image` or `ecr_repository`."
+  }
+  validation {
+    condition     = alltrue([for s in var.ecs_services : length(s.host_headers) + length(s.path_patterns) > 0])
+    error_message = "Each ECS service needs at least one of host_headers / path_patterns for its ALB rule."
+  }
+  validation {
+    condition     = alltrue([for s in var.ecs_services : s.spot_weight == 0 || s.cpu_architecture == "X86_64"])
+    error_message = "Fargate Spot only supports X86_64. Use cpu_architecture = \"X86_64\" or spot_weight = 0."
+  }
+  validation {
+    condition     = alltrue([for s in var.ecs_services : s.stop_timeout <= 120])
+    error_message = "stop_timeout max is 120 seconds on Fargate."
+  }
+  validation {
+    condition     = length(distinct([for s in var.ecs_services : s.listener_priority])) == length(var.ecs_services)
+    error_message = "listener_priority must be unique per service."
+  }
+}
+
+# ---------------------------------------------------------------- k3s (everything else)
+variable "k3s" {
+  description = "One k3s server per region (On-Demand, self-healing) + an agent ASG (50% Spot) scaled by cluster-autoscaler."
+  type = object({
+    version = optional(string, "v1.37.2+k3s1")
+    arch    = optional(string, "arm64") # arm64 (Graviton) | x86_64 - must match the instance types
+    ami_id  = optional(string)          # null = latest Amazon Linux 2023 for `arch`
+
+    server_instance_type         = optional(string, "t4g.large")
+    server_root_volume_gb        = optional(number, 30)
+    server_data_volume_gb        = optional(number, 50) # persistent: datastore, certs, images
+    server_snapshot_retain_count = optional(number, 7)  # daily EBS snapshots kept
+
+    # Keep the same vCPU/memory shape so cluster-autoscaler's sizing is accurate.
+    agent_instance_types           = optional(list(string), ["m7g.large", "m6g.large", "m7gd.large", "m6gd.large"])
+    agent_min                      = optional(number, 0)
+    agent_max                      = optional(number, 5)
+    agent_on_demand_base           = optional(number, 0)  # server node is already your always-on On-Demand node
+    agent_on_demand_pct_above_base = optional(number, 50) # 50% Spot
+    agent_spot_allocation_strategy = optional(string, "price-capacity-optimized")
+    agent_root_volume_gb           = optional(number, 50)
+
+    disable_components = optional(list(string), []) # e.g. ["traefik"] if you bring your own ingress
+    extra_server_args  = optional(list(string), [])
+    extra_agent_args   = optional(list(string), [])
+    api_ingress_cidrs  = optional(list(string), []) # direct 6443 access; prefer SSM port-forwarding
+
+    # Optional external datastore (e.g. your manually-run Postgres). SSM SecureString holding
+    # e.g. postgres://user:pass@host:5432/k3s. null = embedded SQLite on the persistent volume.
+    datastore_endpoint_ssm_param = optional(string)
+
+    autoscaler_chart_version         = optional(string, "9.60.0") # cluster-autoscaler 1.37
+    scale_down_utilization_threshold = optional(number, 0.5)
+    scale_down_unneeded_time         = optional(string, "5m")
+    install_node_termination_handler = optional(bool, true)
+    nth_chart_version                = optional(string, "0.21.0")
+    ecr_credential_provider_version  = optional(string, "v1.37.0")
+    stale_node_gc_minutes            = optional(number, 15)
+  })
+  default = {}
+
+  validation {
+    condition     = contains(["arm64", "x86_64"], var.k3s.arch)
+    error_message = "k3s.arch must be arm64 or x86_64."
+  }
+  validation {
+    condition     = var.k3s.agent_on_demand_pct_above_base >= 0 && var.k3s.agent_on_demand_pct_above_base <= 100
+    error_message = "agent_on_demand_pct_above_base must be 0-100."
+  }
+  validation {
+    condition     = var.k3s.agent_min <= var.k3s.agent_max
+    error_message = "agent_min must be <= agent_max."
+  }
+}

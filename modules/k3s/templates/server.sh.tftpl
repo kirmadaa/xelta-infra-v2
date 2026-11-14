@@ -1,0 +1,215 @@
+#!/bin/bash
+# k3s SERVER bootstrap (rendered by Terraform; bash vars use $VAR, Terraform vars use ${"$"}{...}).
+set -euo pipefail
+exec > >(tee -a /var/log/k3s-bootstrap.log) 2>&1
+echo "=== k3s server bootstrap $(date -Is)"
+
+REGION="${region}"
+IMDS="http://169.254.169.254/latest"
+IMDS_TOKEN=$(curl -sfX PUT "$IMDS/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+md() { curl -sf -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" "$IMDS/meta-data/$1"; }
+INSTANCE_ID=$(md instance-id)
+AZ=$(md placement/availability-zone)
+PRIVATE_IP=$(md local-ipv4)
+INSTANCE_TYPE=$(md instance-type)
+
+# ---------------------------------------------------------------- 1. persistent data volume
+VOLUME_ID="${data_volume_id}"
+for i in $(seq 1 90); do
+  ATTACHED_TO=$(aws ec2 describe-volumes --region "$REGION" --volume-ids "$VOLUME_ID" \
+    --query 'Volumes[0].Attachments[0].InstanceId' --output text)
+  [ "$ATTACHED_TO" = "$INSTANCE_ID" ] && break
+  STATE=$(aws ec2 describe-volumes --region "$REGION" --volume-ids "$VOLUME_ID" \
+    --query 'Volumes[0].State' --output text)
+  if [ "$STATE" = "available" ]; then
+    aws ec2 attach-volume --region "$REGION" --volume-id "$VOLUME_ID" \
+      --instance-id "$INSTANCE_ID" --device /dev/sdf || true
+  else
+    echo "data volume is $STATE (attached to $ATTACHED_TO); waiting for previous server to release it"
+  fi
+  sleep 10
+done
+
+SERIAL=$(echo "$VOLUME_ID" | tr -d '-')
+DEV=""
+for i in $(seq 1 60); do
+  DEV=$(lsblk -dno NAME,SERIAL | awk -v s="$SERIAL" '$2==s {print "/dev/"$1}')
+  [ -z "$DEV" ] && [ -b /dev/sdf ] && DEV=/dev/sdf
+  [ -z "$DEV" ] && [ -b /dev/xvdf ] && DEV=/dev/xvdf
+  [ -n "$DEV" ] && break
+  sleep 5
+done
+[ -n "$DEV" ] || { echo "FATAL: data volume $VOLUME_ID never appeared"; exit 1; }
+
+blkid "$DEV" >/dev/null 2>&1 || mkfs.xfs "$DEV"
+mkdir -p /data
+mountpoint -q /data || mount "$DEV" /data
+UUID=$(blkid -s UUID -o value "$DEV")
+grep -q "$UUID" /etc/fstab || echo "UUID=$UUID /data xfs defaults,nofail 0 2" >> /etc/fstab
+
+mkdir -p /data/var-lib-rancher /data/etc-rancher /var/lib/rancher /etc/rancher
+mountpoint -q /var/lib/rancher || mount --bind /data/var-lib-rancher /var/lib/rancher
+mountpoint -q /etc/rancher     || mount --bind /data/etc-rancher /etc/rancher
+grep -q ' /var/lib/rancher ' /etc/fstab || echo "/data/var-lib-rancher /var/lib/rancher none bind,nofail 0 0" >> /etc/fstab
+grep -q ' /etc/rancher '     /etc/fstab || echo "/data/etc-rancher /etc/rancher none bind,nofail 0 0" >> /etc/fstab
+
+# ---------------------------------------------------------------- 2. publish server address
+aws route53 change-resource-record-sets --hosted-zone-id "${hosted_zone_id}" --change-batch \
+  "{\"Changes\":[{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"${server_fqdn}\",\"Type\":\"A\",\"TTL\":30,\"ResourceRecords\":[{\"Value\":\"$PRIVATE_IP\"}]}}]}"
+
+# ---------------------------------------------------------------- 3. secrets
+K3S_TOKEN=$(aws ssm get-parameter --region "$REGION" --name "${token_param}" \
+  --with-decryption --query Parameter.Value --output text)
+%{ if datastore_endpoint_ssm_param != null ~}
+DATASTORE_ENDPOINT=$(aws ssm get-parameter --region "$REGION" --name "${datastore_endpoint_ssm_param}" \
+  --with-decryption --query Parameter.Value --output text)
+%{ endif ~}
+
+# ---------------------------------------------------------------- 4. ECR pulls via kubelet credential provider
+mkdir -p /var/lib/rancher/credentialprovider/bin
+if curl -sfL -o /var/lib/rancher/credentialprovider/bin/ecr-credential-provider "${ecr_credential_provider_url}"; then
+  chmod 0755 /var/lib/rancher/credentialprovider/bin/ecr-credential-provider
+  cat > /var/lib/rancher/credentialprovider/config.yaml <<'EOF'
+apiVersion: kubelet.config.k8s.io/v1
+kind: CredentialProviderConfig
+providers:
+  - name: ecr-credential-provider
+    matchImages: ["*.dkr.ecr.*.amazonaws.com", "*.dkr.ecr.*.amazonaws.com.cn"]
+    defaultCacheDuration: "12h"
+    apiVersion: credentialprovider.kubelet.k8s.io/v1
+EOF
+else
+  echo "WARN: could not download ecr-credential-provider; private ECR pulls will fail"
+fi
+
+# ---------------------------------------------------------------- 5. add-ons (k3s helm-controller installs these)
+MANIFESTS=/var/lib/rancher/k3s/server/manifests
+mkdir -p "$MANIFESTS"
+
+cat > "$MANIFESTS/cluster-autoscaler.yaml" <<EOF
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: cluster-autoscaler
+  namespace: kube-system
+spec:
+  repo: https://kubernetes.github.io/autoscaler
+  chart: cluster-autoscaler
+  version: "${autoscaler_chart_version}"
+  targetNamespace: kube-system
+  valuesContent: |-
+    cloudProvider: aws
+    awsRegion: ${region}
+    autoDiscovery:
+      clusterName: ${cluster_name}
+    nodeSelector:
+      role: server
+    extraArgs:
+      balance-similar-node-groups: true
+      expander: least-waste
+      skip-nodes-with-local-storage: false
+      skip-nodes-with-system-pods: false
+      scale-down-utilization-threshold: "${scale_down_utilization_threshold}"
+      scale-down-unneeded-time: ${scale_down_unneeded_time}
+      max-node-provision-time: 10m
+EOF
+
+%{ if install_nth ~}
+cat > "$MANIFESTS/aws-node-termination-handler.yaml" <<EOF
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: aws-node-termination-handler
+  namespace: kube-system
+spec:
+  repo: https://aws.github.io/eks-charts
+  chart: aws-node-termination-handler
+  version: "${nth_chart_version}"
+  targetNamespace: kube-system
+  valuesContent: |-
+    enableSpotInterruptionDraining: true
+    enableRebalanceMonitoring: true
+    enableRebalanceDraining: true
+    enableScheduledEventDraining: true
+    daemonsetNodeSelector:
+      lifecycle: spot
+EOF
+%{ else ~}
+rm -f "$MANIFESTS/aws-node-termination-handler.yaml"
+%{ endif ~}
+
+# ---------------------------------------------------------------- 6. k3s config + install
+mkdir -p /etc/rancher/k3s
+cat > /etc/rancher/k3s/config.yaml <<EOF
+token: "$K3S_TOKEN"
+node-name: "${server_node_name}"
+node-ip: "$PRIVATE_IP"
+tls-san:
+  - "${server_fqdn}"
+write-kubeconfig-mode: "0600"
+disable-cloud-controller: true
+node-label:
+  - "role=server"
+  - "lifecycle=on-demand"
+  - "topology.kubernetes.io/region=$REGION"
+  - "topology.kubernetes.io/zone=$AZ"
+  - "node.kubernetes.io/instance-type=$INSTANCE_TYPE"
+%{ if length(disable_components) > 0 ~}
+disable:
+%{ for c in disable_components ~}
+  - "${c}"
+%{ endfor ~}
+%{ endif ~}
+EOF
+%{ if datastore_endpoint_ssm_param != null ~}
+echo "datastore-endpoint: \"$DATASTORE_ENDPOINT\"" >> /etc/rancher/k3s/config.yaml
+%{ endif ~}
+chmod 0600 /etc/rancher/k3s/config.yaml
+
+curl -sfL https://get.k3s.io | \
+  INSTALL_K3S_VERSION="${k3s_version}" INSTALL_K3S_SKIP_SELINUX_RPM=true \
+  sh -s - server %{ for a in extra_args ~}${a} %{ endfor ~}
+
+# ---------------------------------------------------------------- 7. stale node GC
+# Spot reclaims and CA scale-ins leave NotReady Node objects behind (no cloud
+# controller runs). Delete agent nodes NotReady longer than the threshold.
+cat > /usr/local/bin/k3s-node-gc.sh <<'EOF'
+#!/bin/bash
+set -uo pipefail
+THRESHOLD_MIN=${stale_node_gc_minutes}
+NOW=$(date +%s)
+k3s kubectl get nodes -l role=agent -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.conditions[?(@.type=="Ready")].status}{" "}{.status.conditions[?(@.type=="Ready")].lastTransitionTime}{"\n"}{end}' |
+while read -r NAME STATUS SINCE; do
+  [ -z "$NAME" ] && continue
+  [ "$STATUS" = "True" ] && continue
+  AGE_MIN=$(( (NOW - $(date -d "$SINCE" +%s)) / 60 ))
+  if [ "$AGE_MIN" -ge "$THRESHOLD_MIN" ]; then
+    echo "deleting stale node $NAME (Ready=$STATUS for $AGE_MIN min)"
+    k3s kubectl delete node "$NAME" --wait=false
+  fi
+done
+EOF
+chmod 0755 /usr/local/bin/k3s-node-gc.sh
+
+cat > /etc/systemd/system/k3s-node-gc.service <<'EOF'
+[Unit]
+Description=Delete stale k3s agent nodes
+After=k3s.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/k3s-node-gc.sh
+EOF
+
+cat > /etc/systemd/system/k3s-node-gc.timer <<'EOF'
+[Unit]
+Description=Run k3s-node-gc every 5 minutes
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=5min
+[Install]
+WantedBy=timers.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now k3s-node-gc.timer
+echo "=== k3s server bootstrap done $(date -Is)"

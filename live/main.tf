@@ -1,0 +1,108 @@
+locals {
+  supported_regions = ["ap-south-1", "eu-central-1", "us-east-1"]
+  region_short      = { "ap-south-1" = "aps1", "eu-central-1" = "euc1", "us-east-1" = "use1" }
+  hub_region        = "ap-south-1"
+
+  ssm_prefix = coalesce(var.ssm_parameter_prefix, "/${var.project}/${var.environment}")
+
+  enabled = { for r in local.supported_regions : r => try(var.regions[r].enabled, false) }
+
+  ecs_schedule = {
+    enabled         = var.schedule.enabled
+    timezone        = var.schedule.timezone
+    scale_down_cron = var.schedule.ecs_scale_down_cron
+    scale_up_cron   = var.schedule.ecs_scale_up_cron
+  }
+  k3s_schedule = {
+    enabled         = var.schedule.enabled
+    timezone        = var.schedule.timezone
+    scale_down_cron = var.schedule.asg_scale_down_cron
+    scale_up_cron   = var.schedule.asg_scale_up_cron
+  }
+
+  # Effective per-region config = env-wide values + that region's overrides (nulls ignored).
+  cfg = {
+    for r in local.supported_regions : r => {
+      name     = "${var.project}-${var.environment}-${local.region_short[r]}"
+      vpc_cidr = try(var.regions[r].vpc_cidr, "10.0.0.0/16")
+      az_count = try(var.regions[r].az_count, 2)
+      nat_mode = coalesce(try(var.regions[r].nat_mode, null), var.network.nat_mode)
+      cert     = try(var.regions[r].certificate_arn, null)
+
+      k3s = merge(var.k3s, {
+        for k, v in try(var.regions[r].k3s, {}) : k => v if v != null
+      })
+
+      ecs_services = {
+        for svc, base in var.ecs_services : svc => merge(
+          base,
+          { for k, v in try(var.regions[r].ecs_services[svc], {}) : k => v if v != null && k != "environment" },
+          { environment = merge(base.environment, coalesce(try(var.regions[r].ecs_services[svc].environment, null), {})) },
+        )
+      }
+    }
+  }
+}
+
+# ------------------------------------------------------------------ Mumbai
+module "ap_south_1" {
+  source    = "../modules/region"
+  count     = local.enabled["ap-south-1"] ? 1 : 0
+  providers = { aws = aws.ap_south_1 }
+
+  name                 = local.cfg["ap-south-1"].name
+  region               = "ap-south-1"
+  vpc_cidr             = local.cfg["ap-south-1"].vpc_cidr
+  az_count             = local.cfg["ap-south-1"].az_count
+  nat_mode             = local.cfg["ap-south-1"].nat_mode
+  enable_s3_endpoint   = var.network.enable_s3_endpoint
+  certificate_arn      = local.cfg["ap-south-1"].cert
+  ssm_parameter_prefix = local.ssm_prefix
+  ecs_schedule         = local.ecs_schedule
+  k3s_schedule         = local.k3s_schedule
+  ecs                  = var.ecs
+  ecs_services         = local.cfg["ap-south-1"].ecs_services
+  k3s                  = local.cfg["ap-south-1"].k3s
+}
+
+# ------------------------------------------------------------------ Frankfurt
+module "eu_central_1" {
+  source    = "../modules/region"
+  count     = local.enabled["eu-central-1"] ? 1 : 0
+  providers = { aws = aws.eu_central_1 }
+
+  name                 = local.cfg["eu-central-1"].name
+  region               = "eu-central-1"
+  vpc_cidr             = local.cfg["eu-central-1"].vpc_cidr
+  az_count             = local.cfg["eu-central-1"].az_count
+  nat_mode             = local.cfg["eu-central-1"].nat_mode
+  enable_s3_endpoint   = var.network.enable_s3_endpoint
+  certificate_arn      = local.cfg["eu-central-1"].cert
+  ssm_parameter_prefix = local.ssm_prefix
+  ecs_schedule         = local.ecs_schedule
+  k3s_schedule         = local.k3s_schedule
+  ecs                  = var.ecs
+  ecs_services         = local.cfg["eu-central-1"].ecs_services
+  k3s                  = local.cfg["eu-central-1"].k3s
+}
+
+# ------------------------------------------------------------------ N. Virginia
+module "us_east_1" {
+  source    = "../modules/region"
+  count     = local.enabled["us-east-1"] ? 1 : 0
+  providers = { aws = aws.us_east_1 }
+
+  name                 = local.cfg["us-east-1"].name
+  region               = "us-east-1"
+  vpc_cidr             = local.cfg["us-east-1"].vpc_cidr
+  az_count             = local.cfg["us-east-1"].az_count
+  nat_mode             = local.cfg["us-east-1"].nat_mode
+  enable_s3_endpoint   = var.network.enable_s3_endpoint
+  certificate_arn      = local.cfg["us-east-1"].cert
+  ssm_parameter_prefix = local.ssm_prefix
+  ecs_schedule         = local.ecs_schedule
+  k3s_schedule         = local.k3s_schedule
+  ecs                  = var.ecs
+  ecs_services         = local.cfg["us-east-1"].ecs_services
+  k3s                  = local.cfg["us-east-1"].k3s
+}

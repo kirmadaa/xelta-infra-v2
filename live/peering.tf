@@ -1,0 +1,82 @@
+# Hub-and-spoke VPC peering: Mumbai <-> Frankfurt, Mumbai <-> N. Virginia.
+# Useful for reaching your (manually managed) primary DB in Mumbai from other regions.
+# Security-group rules on the DB side are yours to add.
+
+locals {
+  peer_fra = var.vpc_peering.enabled && local.enabled["ap-south-1"] && local.enabled["eu-central-1"]
+  peer_iad = var.vpc_peering.enabled && local.enabled["ap-south-1"] && local.enabled["us-east-1"]
+}
+
+# ------------------------------------------------------------------ Mumbai <-> Frankfurt
+resource "aws_vpc_peering_connection" "aps1_euc1" {
+  provider    = aws.ap_south_1
+  count       = local.peer_fra ? 1 : 0
+  vpc_id      = module.ap_south_1[0].vpc_id
+  peer_vpc_id = module.eu_central_1[0].vpc_id
+  peer_region = "eu-central-1"
+  auto_accept = false
+  tags        = { Name = "${var.project}-${var.environment}-aps1-euc1" }
+}
+
+resource "aws_vpc_peering_connection_accepter" "aps1_euc1" {
+  provider                  = aws.eu_central_1
+  count                     = local.peer_fra ? 1 : 0
+  vpc_peering_connection_id = aws_vpc_peering_connection.aps1_euc1[0].id
+  auto_accept               = true
+  tags                      = { Name = "${var.project}-${var.environment}-aps1-euc1" }
+}
+
+resource "aws_route" "aps1_to_euc1" {
+  provider                  = aws.ap_south_1
+  count                     = local.peer_fra ? length(module.ap_south_1[0].route_table_ids) : 0
+  route_table_id            = module.ap_south_1[0].route_table_ids[count.index]
+  destination_cidr_block    = module.eu_central_1[0].vpc_cidr
+  vpc_peering_connection_id = aws_vpc_peering_connection.aps1_euc1[0].id
+  depends_on                = [aws_vpc_peering_connection_accepter.aps1_euc1]
+}
+
+resource "aws_route" "euc1_to_aps1" {
+  provider                  = aws.eu_central_1
+  count                     = local.peer_fra ? length(module.eu_central_1[0].route_table_ids) : 0
+  route_table_id            = module.eu_central_1[0].route_table_ids[count.index]
+  destination_cidr_block    = module.ap_south_1[0].vpc_cidr
+  vpc_peering_connection_id = aws_vpc_peering_connection.aps1_euc1[0].id
+  depends_on                = [aws_vpc_peering_connection_accepter.aps1_euc1]
+}
+
+# ------------------------------------------------------------------ Mumbai <-> N. Virginia
+resource "aws_vpc_peering_connection" "aps1_use1" {
+  provider    = aws.ap_south_1
+  count       = local.peer_iad ? 1 : 0
+  vpc_id      = module.ap_south_1[0].vpc_id
+  peer_vpc_id = module.us_east_1[0].vpc_id
+  peer_region = "us-east-1"
+  auto_accept = false
+  tags        = { Name = "${var.project}-${var.environment}-aps1-use1" }
+}
+
+resource "aws_vpc_peering_connection_accepter" "aps1_use1" {
+  provider                  = aws.us_east_1
+  count                     = local.peer_iad ? 1 : 0
+  vpc_peering_connection_id = aws_vpc_peering_connection.aps1_use1[0].id
+  auto_accept               = true
+  tags                      = { Name = "${var.project}-${var.environment}-aps1-use1" }
+}
+
+resource "aws_route" "aps1_to_use1" {
+  provider                  = aws.ap_south_1
+  count                     = local.peer_iad ? length(module.ap_south_1[0].route_table_ids) : 0
+  route_table_id            = module.ap_south_1[0].route_table_ids[count.index]
+  destination_cidr_block    = module.us_east_1[0].vpc_cidr
+  vpc_peering_connection_id = aws_vpc_peering_connection.aps1_use1[0].id
+  depends_on                = [aws_vpc_peering_connection_accepter.aps1_use1]
+}
+
+resource "aws_route" "use1_to_aps1" {
+  provider                  = aws.us_east_1
+  count                     = local.peer_iad ? length(module.us_east_1[0].route_table_ids) : 0
+  route_table_id            = module.us_east_1[0].route_table_ids[count.index]
+  destination_cidr_block    = module.ap_south_1[0].vpc_cidr
+  vpc_peering_connection_id = aws_vpc_peering_connection.aps1_use1[0].id
+  depends_on                = [aws_vpc_peering_connection_accepter.aps1_use1]
+}
