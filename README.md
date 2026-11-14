@@ -25,16 +25,16 @@ Per region (Mumbai `ap-south-1`, Paris `eu-west-3`, N. Virginia `us-east-1`; Fra
 
 ```
 .github/workflows/  terraform-ci (PR checks + plans), terraform-deploy (apply), bootstrap-state,
-                    build-image (service image -> every region's ECR), k8s-deploy (k3s), ops-status
-scripts/            bootstrap-state.sh: S3 state bucket; k8s-render.sh: render k8s/ for a region
-k8s/                Valkey, the xelta-service Helm chart, per-app values (see k8s/README.md)
+                    build-image (service image -> every region's ECR), argocd-bootstrap, ops-status
+scripts/            bootstrap-state.sh: S3 state bucket (once per AWS account)
+k8s/                GitOps (Argo CD): Helm charts, per-app values, Argo CD root app (see k8s/README.md)
 live/               the root module (one copy for all envs)
 envs/<env>/         backend.hcl + terraform.tfvars  (dev | prep | prod)
 modules/network     VPC, subnets, optional NAT, S3 endpoint, flow logs, default-SG lockdown
 modules/ecs         cluster, ALB (per-service rules or -> gateway), Fargate services, Cloud Map, env-file bucket, autoscaling
 modules/k3s         server/agent ASGs, IAM, bootstrap scripts, autoscaler, spot handler
 modules/region      network + ecr + ecs + k3s for one region
-modules/private-bucket  hardened private S3 bucket (env files, k3s manifests)
+modules/private-bucket  hardened private S3 bucket (ECS env files)
 ```
 
 ## Deploying (GitHub Actions)

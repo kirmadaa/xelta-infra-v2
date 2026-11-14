@@ -222,7 +222,7 @@ resource "aws_vpc_security_group_ingress_rule" "tasks_from_alb" {
 
 # Task -> task (the gateway reaching FE/BE through Cloud Map).
 resource "aws_vpc_security_group_ingress_rule" "tasks_from_tasks" {
-  description                  = "Container port from other ECS tasks (gateway -> services)"
+  description                  = "Container port from other ECS tasks (gateway to services)"
   for_each                     = local.gateway ? toset([for k, v in var.services : tostring(v.container_port) if k != var.edge.gateway_service]) : toset([])
   security_group_id            = aws_security_group.tasks.id
   referenced_security_group_id = aws_security_group.tasks.id
@@ -387,8 +387,8 @@ resource "aws_service_discovery_service" "service" {
     }
   }
 
-  # ECS reports task health; unhealthy/stopped tasks drop out of DNS.
-  health_check_custom_config {}
+  # No health_check_custom_config: an empty block isn't stored by AWS (perpetual
+  # replacement). ECS deregisters stopped tasks itself.
 
   tags = var.tags
 }

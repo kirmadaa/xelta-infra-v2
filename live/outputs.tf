@@ -25,7 +25,6 @@ output "regions" {
       ecs_tasks_sec_group = m.ecs_tasks_security_group_id
       ecr_repository_urls = m.ecr_repository_urls
       ecs_env_bucket      = m.env_bucket
-      k3s_manifests       = m.k3s_manifests_bucket
       ecs_namespace       = m.service_discovery_namespace
     }
   }

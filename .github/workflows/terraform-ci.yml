@@ -69,7 +69,7 @@ jobs:
       - name: shellcheck
         run: shellcheck scripts/*.sh
 
-      - name: k8s (helm lint + render every env)
+      - name: k8s (helm lint + template every chart / env / app)
         run: |
           curl -sSfL -o helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
           echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
@@ -77,13 +77,17 @@ jobs:
           sudo install -m 0755 linux-amd64/helm /usr/local/bin/helm
           helm lint k8s/charts/xelta-service --set image.repository=x --set image.tag=ci
           for env in dev prep prod; do
-            apps=""
-            for d in k8s/apps/*/; do
-              app="$(basename "$d")"
-              [ -f "$d/values-$env.yaml" ] && apps="$apps $app=ci0000000000"
+            helm lint k8s/charts/platform -f "k8s/charts/platform/values-$env.yaml"
+            helm template root k8s/argocd/root --set env="$env",region=ap-south-1,accountId=000000000000 > /dev/null
+            # Exactly what Argo CD renders for each app enabled in this env.
+            for f in k8s/apps/*/values-"$env".yaml; do
+              [ -e "$f" ] || continue
+              app="$(basename "$(dirname "$f")")"
+              helm template "$app" k8s/charts/xelta-service --namespace apps \
+                -f "k8s/apps/$app/values.yaml" -f "$f" \
+                --set image.registry=000000000000.dkr.ecr.ap-south-1.amazonaws.com > /dev/null
+              echo "ok: $env/$app"
             done
-            # shellcheck disable=SC2086 # word splitting of the app list is intended
-            scripts/k8s-render.sh "$env" ap-south-1 000000000000 "render-$env" $apps
           done
 
       - name: actionlint
