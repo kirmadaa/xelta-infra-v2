@@ -13,7 +13,8 @@ locals {
     "eu-west-3"  = try(module.eu_west_3[0], null)
     "us-east-1"  = try(module.us_east_1[0], null)
   }
-  gv_regions = [for r, m in local.gv_mods : r if m != null]
+  # Static (tfvars) so for_each keys are known at plan time; the module outputs are values only.
+  gv_regions = [for r in keys(local.gv_mods) : r if local.enabled[r]]
   gv_on      = var.global_valkey.enabled && var.vpc_peering.enabled && length(local.gv_regions) > 1
 
   # zone of region a <-> VPC of region b, for every a != b
