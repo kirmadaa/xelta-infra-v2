@@ -23,7 +23,7 @@ NAME="xelta-${ENVIRONMENT}-${SHORT}"
 ID="$(aws autoscaling describe-auto-scaling-groups --region "$REGION" \
         --auto-scaling-group-names "${NAME}-k3s-server" \
         --query 'AutoScalingGroups[0].Instances[?LifecycleState==`InService`].InstanceId | [0]' --output text)"
-[ -n "$ID" ] && [ "$ID" != "None" ] || { echo "no running k3s server in $NAME" >&2; exit 1; }
+if [ -z "$ID" ] || [ "$ID" = "None" ]; then echo "no running k3s server in $NAME" >&2; exit 1; fi
 IP="$(aws ec2 describe-instances --region "$REGION" --instance-ids "$ID" \
         --query 'Reservations[0].Instances[0].PrivateIpAddress' --output text)"
 echo "$NAME: server $ID ($IP)"
