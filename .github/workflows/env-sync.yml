@@ -320,6 +320,8 @@ jobs:
             # shellcheck disable=SC2016
             { echo 'set -euo pipefail; umask 077; T="$(mktemp)"; trap '"'"'rm -f "$T"'"'"' EXIT'
               echo 'k3s kubectl get ns apps >/dev/null 2>&1 || k3s kubectl create ns apps'
+              # The shared Secret is edited by hand: create it empty once, never overwrite it.
+              echo 'k3s kubectl -n apps get secret xelta-shared >/dev/null 2>&1 || k3s kubectl -n apps create secret generic xelta-shared >/dev/null'
               cat "$W/batch.sh"; } > "$W/run.sh"
             ssm "$W/run.sh"
             : > "$W/batch.sh"
