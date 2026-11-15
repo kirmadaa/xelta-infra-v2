@@ -6,14 +6,13 @@ containerPort: 5000
 redisDb: 24
 
 resources:
-  requests: { cpu: 100m, memory: 256Mi }
+  requests: { memory: 256Mi }
   limits: { memory: 1Gi }
 
 autoscaling:
   enabled: true
   minReplicas: 1
   maxReplicas: 3
-  targetCPUUtilizationPercentage: 80
 
 probes:
   path: /health

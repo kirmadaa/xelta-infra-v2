@@ -134,6 +134,8 @@ Argo CD manages Kubernetes only. ECS images are `image_tag` in
    (Settings → Deploy keys, one per region). Argo CD starts syncing on its own.
 
 ### Argo CD UI (not exposed publicly)
+`scripts/argocd-ui.sh <region>` does the steps below: prints the admin password and opens http://localhost:8080.
+
 ```sh
 IID=<k3s server instance id>; IP=<its private IP>
 aws ssm start-session --region <region> --target "$IID" \

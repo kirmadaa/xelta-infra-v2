@@ -17,14 +17,13 @@ env:
 
 # ffmpeg / MoviePy / tesseract work: memory-heavy.
 resources:
-  requests: { cpu: 500m, memory: 1Gi }
+  requests: { memory: 256Mi }
   limits: { memory: 3Gi }
 
 autoscaling:
   enabled: true
   minReplicas: 1
   maxReplicas: 6
-  targetCPUUtilizationPercentage: 80
   targetMemoryUtilizationPercentage: 80
 
 probes:

@@ -37,11 +37,15 @@ autoscaling:
   enabled: true
   minReplicas: 1
   maxReplicas: 5
-  targetCPUUtilizationPercentage: 80
+  # CPU is not reserved (no requests), so scale on absolute use: add a replica when the
+  # pods average more than this much CPU. Services idle most of the time and stay at 1.
+  targetCPUAverageValue: 1000m
   targetMemoryUtilizationPercentage: null
 
+# Memory only: CPU is shared, not reserved (services sit idle most of the time). The memory
+# request (kept small) is what the scheduler places by; left out, it would equal the limit.
 resources:
-  requests: { cpu: 250m, memory: 512Mi }
+  requests: { memory: 256Mi }
   limits: { memory: 1Gi }
 
 probes:

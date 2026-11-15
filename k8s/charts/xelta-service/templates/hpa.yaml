@@ -17,7 +17,7 @@ spec:
     - type: Resource
       resource:
         name: cpu
-        target: { type: Utilization, averageUtilization: {{ .Values.autoscaling.targetCPUUtilizationPercentage }} }
+        target: { type: AverageValue, averageValue: {{ .Values.autoscaling.targetCPUAverageValue | quote }} }
     {{- with .Values.autoscaling.targetMemoryUtilizationPercentage }}
     - type: Resource
       resource:
