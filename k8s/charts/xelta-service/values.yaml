@@ -23,6 +23,9 @@ extraPorts: []
 #   kubectl -n <namespace> create secret generic <app>-env --from-env-file=.env
 # Empty string = <release>-env. Set to null to not use one.
 envFromSecret: ""
+# One Secret every service reads (namespace apps), managed by hand in each region and never
+# touched by env-sync. Its keys are overridden by the app's own Secret. null = don't use it.
+sharedSecret: xelta-shared
 env: {}            # plain, non-secret variables
 
 # Files from Secrets, e.g. a GCP service-account JSON:

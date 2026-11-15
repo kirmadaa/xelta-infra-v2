@@ -32,10 +32,20 @@ command: {{ toJson . }}
 {{- with $c.args }}
 args: {{ toJson . }}
 {{- end }}
-{{- if not (kindIs "invalid" $root.Values.envFromSecret) }}
+{{- $shared := $root.Values.sharedSecret }}
+{{- $own := not (kindIs "invalid" $root.Values.envFromSecret) }}
+{{- if or $shared $own }}
 envFrom:
+  {{- /* Later entries win: the app's own Secret (region-specific Valkey/payment keys) overrides the shared one. */}}
+  {{- if $shared }}
+  - secretRef:
+      name: {{ $shared }}
+      optional: true
+  {{- end }}
+  {{- if $own }}
   - secretRef:
       name: {{ include "xs.envSecret" $root }}
+  {{- end }}
 {{- end }}
 env:
   - name: SERVICE_NAME
