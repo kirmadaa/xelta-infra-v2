@@ -1,0 +1,30 @@
+# photo-lab: matchbest-group/photo_lab @ deploy/prod. Env: Secret apps/photo-lab-env (env-sync).
+image:
+  repository: photo-lab
+
+containerPort: 8000
+redisDb: 30
+
+resources:
+  requests: { cpu: 500m, memory: 1Gi }
+  limits: { memory: 3Gi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+
+probes:
+  path: /health
+  initialDelaySeconds: 30
+
+# Kong (ECS) -> server.<name>.k3s.internal:30116 (gateway_routes "photo-lab": testapi.xelta.ai/photo-lab)
+service:
+  nodePort: 30116
+
+# The image runs as root or a named user, which the kubelet can't verify as non-root.
+podSecurityContext:
+  runAsNonRoot: null
+  seccompProfile:
+    type: RuntimeDefault

@@ -1,6 +1,10 @@
 # Defaults for every Xelta service. Per app: k8s/apps/<app>/values.yaml,
 # per env: k8s/apps/<app>/values-<env>.yaml. image.registry is set at render time
 # to this region's ECR (<account>.dkr.ecr.<region>.amazonaws.com).
+#
+# redisDb: the Valkey DB this app's REDIS_URL / REDIS_DB / CELERY_* use (env-sync reads it;
+# the chart ignores it). One DB per app, so queues and keys never collide. Allocations: k8s/README.md.
+redisDb: null
 
 image:
   registry: ""
@@ -10,7 +14,10 @@ image:
 
 command: []
 args: []
-containerPort: 8000
+containerPort: 8000   # null = no HTTP port (queue worker only): no Service, no probes
+# More ports on the API container, e.g. gRPC; nodePort exposes it to ECS like service.nodePort:
+#   - { name: grpc, containerPort: 50051, nodePort: 30115 }
+extraPorts: []
 
 # Secret with the app's environment (KEY=VALUE), created by you:
 #   kubectl -n <namespace> create secret generic <app>-env --from-env-file=.env
@@ -36,6 +43,7 @@ resources:
 
 probes:
   enabled: true
+  type: http       # http = GET path; tcp = port open (services without a health route)
   path: /health
   initialDelaySeconds: 15
   periodSeconds: 10
@@ -48,6 +56,7 @@ terminationGracePeriodSeconds: 60
 # server (gateway_routes upstream "k3s:<nodePort>" in tfvars). null = ClusterIP only
 # (internal service). Allocations: k8s/README.md.
 service:
+  enabled: true
   port: 80
   nodePort: null
 
@@ -56,7 +65,7 @@ pdb:
   maxUnavailable: 1
 
 # Extra Deployments sharing the image and environment (queue workers):
-#   - { name: worker, command: ["rq", "worker", "default"], replicas: 1, resources: {...} }
+#   - { name: worker, command: ["rq", "worker", "default"], replicas: 1, resources: {...}, env: {...} }
 workers: []
 
 nodeSelector: {}

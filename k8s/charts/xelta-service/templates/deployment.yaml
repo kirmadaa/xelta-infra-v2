@@ -28,22 +28,29 @@ spec:
       containers:
         - name: {{ include "xs.name" . }}
           {{- include "xs.container" (dict "root" . "c" (dict "command" .Values.command "args" .Values.args "resources" .Values.resources)) | nindent 10 }}
+          {{- if .Values.containerPort }}
           ports:
             - name: http
               containerPort: {{ .Values.containerPort }}
+            {{- range .Values.extraPorts }}
+            - name: {{ .name }}
+              containerPort: {{ .containerPort }}
+            {{- end }}
           {{- if .Values.probes.enabled }}
+          {{- $probe := include "xs.probe" . }}
           startupProbe:
-            httpGet: { path: {{ .Values.probes.path }}, port: http }
+            {{- $probe | nindent 12 }}
             periodSeconds: 5
             failureThreshold: {{ div (add .Values.probes.initialDelaySeconds 120) 5 }}
           readinessProbe:
-            httpGet: { path: {{ .Values.probes.path }}, port: http }
+            {{- $probe | nindent 12 }}
             periodSeconds: {{ .Values.probes.periodSeconds }}
             timeoutSeconds: {{ .Values.probes.timeoutSeconds }}
             failureThreshold: {{ .Values.probes.failureThreshold }}
           livenessProbe:
-            httpGet: { path: {{ .Values.probes.path }}, port: http }
+            {{- $probe | nindent 12 }}
             periodSeconds: {{ .Values.probes.periodSeconds }}
             timeoutSeconds: {{ .Values.probes.timeoutSeconds }}
             failureThreshold: {{ add .Values.probes.failureThreshold 3 }}
+          {{- end }}
           {{- end }}

@@ -45,8 +45,18 @@ vpc_peering = {
 # ---------------------------------------------------------------- ECR: own repos in EVERY enabled region (no replication)
 # Repo names are per account+region; dev/prep reuse these if they share the account.
 ecr = {
-  enabled          = true
-  repositories     = ["app-xelta-frontend", "app-xelta", "kong", "xelta-view"] # add k3s service repos here too
+  enabled = true
+  # ECS (amd64): app-xelta-frontend, app-xelta, kong. k3s (arm64): the rest = k8s/services.tsv names.
+  repositories = [
+    "app-xelta-frontend", "app-xelta", "kong", "xelta-view",
+    "ai-avatar", "graffiti-generation", "reel-app", "virtualtryonsbackend", "xelta-ugc",
+    "advanced-ai-avatar", "ai-video-stitcher", "ai-voice-cover", "comic-flow", "dubbing",
+    "homedesign", "linkedin-scraping", "mix-board", "payment-xlt", "photo-lab",
+    "website-generator", "worker-payment", "xelta-what-next", "xelta-food-partition", "xelta-giant",
+    "xlt-academy", "xlt-face-swapper", "xlt-outfit-switch", "xlt-ai-influencer", "xlt-anime-video",
+    "xlt-audio-enhancer", "xlt-cinematic-studio", "xlt-microdrama-editable", "xlt-text-to-song",
+    "xlt-virality-predictor", "xlturl-to-add",
+  ]
   keep_last_images = 50
 }
 
@@ -172,6 +182,205 @@ gateway_routes = {
     paths           = ["/agent"]
     strip_path      = true
     upstream        = "k3s:30081" # k8s/apps/xelta-view: service.nodePort
+    read_timeout_ms = 300000
+  }
+
+  # k3s services: testapi.xelta.ai/<prefix>/<path> -> <service> /<path> (NodePort = k8s/apps/<service>: service.nodePort).
+  # The BE serves /api, /api-docs, /docs and /public, so no prefix here may start with those.
+  "ai-avatar" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/ai-avatar"]
+    strip_path      = true
+    upstream        = "k3s:30101"
+    read_timeout_ms = 300000
+  }
+  "graffiti-generation" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/graffiti"]
+    strip_path      = true
+    upstream        = "k3s:30102"
+    read_timeout_ms = 300000
+  }
+  "reel-app" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/reel"]
+    strip_path      = true
+    upstream        = "k3s:30103"
+    read_timeout_ms = 300000
+  }
+  "virtualtryonsbackend" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/vto"]
+    strip_path      = true
+    upstream        = "k3s:30104"
+    read_timeout_ms = 300000
+  }
+  "xelta-ugc" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/ugc"]
+    strip_path      = true
+    upstream        = "k3s:30105"
+    read_timeout_ms = 300000
+  }
+  "advanced-ai-avatar" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/advanced-avatar"]
+    strip_path      = true
+    upstream        = "k3s:30106"
+    read_timeout_ms = 300000
+  }
+  "ai-video-stitcher" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/video-stitcher"]
+    strip_path      = true
+    upstream        = "k3s:30107"
+    read_timeout_ms = 300000
+  }
+  "ai-voice-cover" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/voice-cover"]
+    strip_path      = true
+    upstream        = "k3s:30108"
+    read_timeout_ms = 300000
+  }
+  "comic-flow" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/comic"]
+    strip_path      = true
+    upstream        = "k3s:30109"
+    read_timeout_ms = 300000
+  }
+  "dubbing" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/dubbing"]
+    strip_path      = true
+    upstream        = "k3s:30110"
+    read_timeout_ms = 300000
+  }
+  "homedesign" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/homedesign"]
+    strip_path      = true
+    upstream        = "k3s:30111"
+    read_timeout_ms = 300000
+  }
+  "linkedin-scraping" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/linkedin"]
+    strip_path      = true
+    upstream        = "k3s:30112"
+    read_timeout_ms = 300000
+  }
+  "mix-board" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/mix-board"]
+    strip_path      = true
+    upstream        = "k3s:30113"
+    read_timeout_ms = 300000
+  }
+  "payment-xlt" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/payment"]
+    strip_path      = true
+    upstream        = "k3s:30114"
+    read_timeout_ms = 300000
+  }
+  "photo-lab" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/photo-lab"]
+    strip_path      = true
+    upstream        = "k3s:30116"
+    read_timeout_ms = 300000
+  }
+  "website-generator" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/website-generator"]
+    strip_path      = true
+    upstream        = "k3s:30117"
+    read_timeout_ms = 300000
+  }
+  "xelta-what-next" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/what-next"]
+    strip_path      = true
+    upstream        = "k3s:30118"
+    read_timeout_ms = 300000
+  }
+  "xelta-food-partition" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/food"]
+    strip_path      = true
+    upstream        = "k3s:30119"
+    read_timeout_ms = 300000
+  }
+  "xelta-giant" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/giant"]
+    strip_path      = true
+    upstream        = "k3s:30120"
+    read_timeout_ms = 300000
+  }
+  "xlt-face-swapper" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/face-swap"]
+    strip_path      = true
+    upstream        = "k3s:30122"
+    read_timeout_ms = 300000
+  }
+  "xlt-outfit-switch" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/outfit"]
+    strip_path      = true
+    upstream        = "k3s:30123"
+    read_timeout_ms = 300000
+  }
+  "xlt-ai-influencer" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/ai-influencer"]
+    strip_path      = true
+    upstream        = "k3s:30124"
+    read_timeout_ms = 300000
+  }
+  "xlt-anime-video" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/anime"]
+    strip_path      = true
+    upstream        = "k3s:30125"
+    read_timeout_ms = 300000
+  }
+  "xlt-audio-enhancer" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/audio-enhancer"]
+    strip_path      = true
+    upstream        = "k3s:30126"
+    read_timeout_ms = 300000
+  }
+  "xlt-cinematic-studio" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/cinematic"]
+    strip_path      = true
+    upstream        = "k3s:30127"
+    read_timeout_ms = 300000
+  }
+  "xlt-microdrama-editable" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/microdrama"]
+    strip_path      = true
+    upstream        = "k3s:30128"
+    read_timeout_ms = 300000
+  }
+  "xlt-virality-predictor" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/virality"]
+    strip_path      = true
+    upstream        = "k3s:30130"
+    read_timeout_ms = 300000
+  }
+  "xlturl-to-add" = {
+    hosts           = ["testapi.xelta.ai"]
+    paths           = ["/url-to-ad"]
+    strip_path      = true
+    upstream        = "k3s:30131"
     read_timeout_ms = 300000
   }
 }

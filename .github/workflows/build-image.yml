@@ -1,24 +1,63 @@
 name: build-image
 
-# Build one service image from its repo (matchbest-group/<service>) and push it,
+# Build service images from their repos (matchbest-group/<repo>) and push them,
 # tagged with the source commit, to the ECR repository of every enabled region.
+# What to build (repo, prod branch, build context, Dockerfile, platform) is k8s/services.tsv:
 #   - ECS services (FE/BE) run on Fargate (+ Spot)  -> linux/amd64
 #   - k3s services run on Graviton                   -> linux/arm64 (native arm runner)
 # The FE injects NEXT_PUBLIC_* at container start, so one image serves all regions.
 # service "kong" mirrors the official image kong:<ref> (e.g. 3.9.4) instead of building,
 # so Fargate never pulls from Docker Hub (rate limits).
+# service "all-k3s" builds every arm64 service in services.tsv from its prod branch.
 on:
   workflow_dispatch:
     inputs:
       service:
-        description: Service repo (matchbest-group/<service>), or kong (mirror)
+        description: Service (name in k8s/services.tsv), all-k3s, or kong (mirror)
         type: choice
-        options: [app-xelta-frontend, app-xelta, xelta-view, kong]
+        options:
+          - all-k3s
+          - app-xelta-frontend
+          - app-xelta
+          - kong
+          - xelta-view
+          - ai-avatar
+          - graffiti-generation
+          - reel-app
+          - virtualtryonsbackend
+          - xelta-ugc
+          - advanced-ai-avatar
+          - ai-video-stitcher
+          - ai-voice-cover
+          - comic-flow
+          - dubbing
+          - homedesign
+          - linkedin-scraping
+          - mix-board
+          - payment-xlt
+          - photo-lab
+          - website-generator
+          - worker-payment
+          - xelta-what-next
+          - xelta-food-partition
+          - xelta-giant
+          - xlt-academy
+          - xlt-face-swapper
+          - xlt-outfit-switch
+          - xlt-ai-influencer
+          - xlt-anime-video
+          - xlt-audio-enhancer
+          - xlt-cinematic-studio
+          - xlt-microdrama-editable
+          - xlt-text-to-song
+          - xlt-virality-predictor
+          - xlturl-to-add
         required: true
       ref:
-        description: Branch, tag or commit to build (e.g. deploy/prod); for kong the image version (e.g. 3.9.4)
+        description: Branch, tag or commit (empty = the prod branch in services.tsv); for kong the image version (e.g. 3.9.4)
         type: string
-        required: true
+        required: false
+        default: ""
       environment:
         description: Whose regions to push to
         type: choice
@@ -34,18 +73,65 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SERVICE: ${{ inputs.service }}
   ENVIRONMENT: ${{ inputs.environment }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+      regions: ${{ steps.p.outputs.regions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: p
+        env:
+          SERVICE: ${{ inputs.service }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          # Regions = keys of the env's regions map (live/variables.tf: regions["<region>"] = {...}).
+          REGIONS="$(grep -oE '^  "[a-z]{2}-[a-z]+-[0-9]" = \{' "envs/${ENVIRONMENT}/terraform.tfvars" | grep -oE '[a-z]{2}-[a-z]+-[0-9]' | tr '\n' ' ')"
+          [ -n "$REGIONS" ] || { echo "::error::no regions found for ${ENVIRONMENT}"; exit 1; }
+          echo "regions=$REGIONS" >> "$GITHUB_OUTPUT"
+
+          if [ "$SERVICE" = "kong" ]; then
+            [[ "$REF" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::kong ref must be an exact version like 3.9.4"; exit 1; }
+            jq -cn --arg ref "$REF" '[{name:"kong",repo:"",ref:$ref,context:"",dockerfile:"",platform:"amd64"}]' > m.json
+          else
+            # name repo prod_ref context dockerfile platform
+            grep -vE '^\s*(#|$)' k8s/services.tsv | jq -R 'split("\t") | {name:.[0],repo:.[1],ref:.[2],context:.[3],dockerfile:.[4],platform:.[5]}' | jq -cs . > all.json
+            if [ "$SERVICE" = "all-k3s" ]; then
+              [ -z "$REF" ] || { echo "::error::all-k3s builds each prod branch; leave ref empty"; exit 1; }
+              jq -c '[.[] | select(.platform == "arm64")]' all.json > m.json
+            else
+              jq -c --arg s "$SERVICE" --arg ref "$REF" '[.[] | select(.name == $s) | if $ref != "" then .ref = $ref else . end]' all.json > m.json
+            fi
+          fi
+          [ "$(jq length m.json)" -gt 0 ] || { echo "::error::$SERVICE is not in k8s/services.tsv"; exit 1; }
+          echo "matrix=$(cat m.json)" >> "$GITHUB_OUTPUT"
+          jq -r '.[] | "\(.name)\t\(.repo)@\(.ref)\t\(.platform)"' m.json
+
   build:
-    name: build ${{ inputs.service }} @ ${{ inputs.ref }}
+    name: ${{ matrix.svc.name }} @ ${{ matrix.svc.ref }}
+    needs: plan
     # k3s services are arm64 (Graviton); ECS services are amd64 (Fargate Spot is x86 only).
-    runs-on: ${{ inputs.service == 'xelta-view' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: ${{ matrix.svc.platform == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        svc: ${{ fromJson(needs.plan.outputs.matrix) }}
+    env:
+      SERVICE: ${{ matrix.svc.name }}
+      PLATFORM: linux/${{ matrix.svc.platform }}
+      REGIONS: ${{ needs.plan.outputs.regions }}
     steps:
       - name: check token
-        if: inputs.service != 'kong'
+        if: matrix.svc.name != 'kong'
         env:
           HAS_TOKEN: ${{ secrets.SERVICE_REPOS_TOKEN != '' }}
         run: |
@@ -55,57 +141,41 @@ jobs:
           fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: matrix.svc.name != 'kong'
         with:
-          persist-credentials: false
-          path: infra
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.service != 'kong'
-        with:
-          repository: matchbest-group/${{ inputs.service }}
-          ref: ${{ inputs.ref }}
+          repository: matchbest-group/${{ matrix.svc.repo }}
+          ref: ${{ matrix.svc.ref }}
           token: ${{ secrets.SERVICE_REPOS_TOKEN }}
           persist-credentials: false
           path: src
 
-      - name: resolve tag and regions
+      - name: resolve tag
         id: meta
         env:
-          REF: ${{ inputs.ref }}
+          REF: ${{ matrix.svc.ref }}
         run: |
-          if [ "$SERVICE" = "kong" ]; then
-            [[ "$REF" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::kong ref must be an exact version like 3.9.4"; exit 1; }
-            TAG="$REF"
-          else
-            TAG="$(git -C src rev-parse --short=12 HEAD)"
-          fi
-          # Regions = keys of the env's regions map (live/variables.tf: regions["<region>"] = {...}).
-          REGIONS="$(grep -oE '^  "[a-z]{2}-[a-z]+-[0-9]" = \{' "infra/envs/${ENVIRONMENT}/terraform.tfvars" | grep -oE '[a-z]{2}-[a-z]+-[0-9]' | tr '\n' ' ')"
-          [ -n "$REGIONS" ] || { echo "::error::no regions found for ${ENVIRONMENT}"; exit 1; }
-          case "$SERVICE" in xelta-view) PLATFORM=linux/arm64 ;; *) PLATFORM=linux/amd64 ;; esac
-          {
-            echo "tag=$TAG"
-            echo "regions=$REGIONS"
-            echo "platform=$PLATFORM"
-          } >> "$GITHUB_OUTPUT"
+          if [ "$SERVICE" = "kong" ]; then TAG="$REF"; else TAG="$(git -C src rev-parse --short=12 HEAD)"; fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "tag $TAG, platform $PLATFORM, regions: $REGIONS"
 
       - name: docker build
-        if: inputs.service != 'kong'
+        if: matrix.svc.name != 'kong'
         env:
           TAG: ${{ steps.meta.outputs.tag }}
-          PLATFORM: ${{ steps.meta.outputs.platform }}
+          REPO: ${{ matrix.svc.repo }}
+          CONTEXT: ${{ matrix.svc.context }}
+          DOCKERFILE: ${{ matrix.svc.dockerfile }}
         run: |
           docker build --pull --platform "$PLATFORM" \
-            --label "org.opencontainers.image.source=https://github.com/matchbest-group/${SERVICE}" \
+            -f "src/${CONTEXT}/${DOCKERFILE}" \
+            --label "org.opencontainers.image.source=https://github.com/matchbest-group/${REPO}" \
             --label "org.opencontainers.image.revision=$(git -C src rev-parse HEAD)" \
-            -t "local/${SERVICE}:${TAG}" src
+            -t "local/${SERVICE}:${TAG}" "src/${CONTEXT}"
 
       - name: mirror kong
-        if: inputs.service == 'kong'
+        if: matrix.svc.name == 'kong'
         env:
           TAG: ${{ steps.meta.outputs.tag }}
-          PLATFORM: ${{ steps.meta.outputs.platform }}
         run: |
           docker pull --platform "$PLATFORM" "docker.io/library/kong:${TAG}"
           docker tag "docker.io/library/kong:${TAG}" "local/kong:${TAG}"
@@ -119,7 +189,6 @@ jobs:
       - name: push to every region's ECR
         env:
           TAG: ${{ steps.meta.outputs.tag }}
-          REGIONS: ${{ steps.meta.outputs.regions }}
         run: |
           ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
           for REGION in $REGIONS; do
@@ -135,13 +204,14 @@ jobs:
             docker push "${REGISTRY}/${SERVICE}:${TAG}"
             docker logout "$REGISTRY"
           done
+          echo "BUILT ${SERVICE} ${TAG}"
           {
             echo "### ${SERVICE}:${TAG}"
             echo "Pushed to: ${REGIONS}"
             echo
             case "$SERVICE" in
-              xelta-view) echo "Deploy: set image.tag = \"${TAG}\" in k8s/apps/${SERVICE}/values-${ENVIRONMENT}.yaml (PR); Argo CD syncs it after merge" ;;
               kong) echo "Deploy: ecs_services.kong.image_tag = \"${TAG}\" in tfvars, then terraform-deploy" ;;
-              *) echo "Deploy: set \`image_tag = \"${TAG}\"\` for this service in envs/${ENVIRONMENT}/terraform.tfvars and apply" ;;
+              app-xelta-frontend|app-xelta) echo "Deploy: set \`image_tag = \"${TAG}\"\` for this service in envs/${ENVIRONMENT}/terraform.tfvars and apply" ;;
+              *) echo "Deploy: set image.tag = \"${TAG}\" in k8s/apps/${SERVICE}/values-${ENVIRONMENT}.yaml (PR); Argo CD syncs it after merge" ;;
             esac
           } >> "$GITHUB_STEP_SUMMARY"

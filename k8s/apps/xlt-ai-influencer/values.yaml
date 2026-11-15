@@ -1,0 +1,30 @@
+# xlt-ai-influencer: matchbest-group/xlt_ai_influencer @ deploy/prod. Env: Secret apps/xlt-ai-influencer-env (env-sync).
+image:
+  repository: xlt-ai-influencer
+
+containerPort: 8000
+redisDb: 39
+
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 1Gi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+
+probes:
+  path: /health
+  initialDelaySeconds: 30
+
+# Kong (ECS) -> server.<name>.k3s.internal:30124 (gateway_routes "xlt-ai-influencer": testapi.xelta.ai/ai-influencer)
+service:
+  nodePort: 30124
+
+# The image runs as root or a named user, which the kubelet can't verify as non-root.
+podSecurityContext:
+  runAsNonRoot: null
+  seccompProfile:
+    type: RuntimeDefault

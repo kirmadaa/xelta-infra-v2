@@ -1,0 +1,30 @@
+# virtualtryonsbackend: matchbest-group/VirtualTryOnsBackend @ deploy/prod. Env: Secret apps/virtualtryonsbackend-env (env-sync).
+image:
+  repository: virtualtryonsbackend
+
+containerPort: 3001
+redisDb: 19
+
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 1Gi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+
+probes:
+  path: /api/health
+  initialDelaySeconds: 30
+
+# Kong (ECS) -> server.<name>.k3s.internal:30104 (gateway_routes "virtualtryonsbackend": testapi.xelta.ai/vto)
+service:
+  nodePort: 30104
+
+# The image runs as root or a named user, which the kubelet can't verify as non-root.
+podSecurityContext:
+  runAsNonRoot: null
+  seccompProfile:
+    type: RuntimeDefault

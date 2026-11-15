@@ -1,15 +1,20 @@
 name: env-sync
 
-# Writes each region's runtime config for FE, BE (ECS env files in S3) and
-# xelta-view (k3s Secret apps/xelta-view-env), then restarts them.
+# Writes each region's runtime config for FE, BE (ECS env files in S3) and every
+# k3s app (Secret apps/<app>-env for each k8s/apps/<app>), then restarts them.
+#
+# The primary region's bucket (Mumbai: s3://xelta-<env>-aps1-env-<account>) holds the app
+# env files every region starts from: backend.env, frontend.env, apps/<app>.env.
+# Edit those (or set the GitHub secrets BACKEND_ENV / FRONTEND_ENV, which win for FE/BE),
+# then run env-sync with region = all.
 #
 # Per file, lowest to highest precedence:
-#   1. the app's .env from a GitHub environment secret (optional, multi-line KEY=VALUE):
-#        FRONTEND_ENV, BACKEND_ENV, XELTA_VIEW_ENV
-#   2. defaults, used only if the secret doesn't set them: PMT_REDIS_* -> the region's Valkey
-#   3. infra-owned, always set: REDIS_URL / NOTIF_REDIS_* (the region's Valkey + its password)
-#      and PROXY_SHARED_KEY / RATE_LIMIT_IP_SECRET (generated once per region, kept on re-runs,
-#      unless the secret sets them)
+#   1. the app's env, minus region-specific keys (Redis/notification/payment addresses)
+#   2. defaults, used only if the app's env doesn't set them: PMT_REDIS_* -> the region's Valkey,
+#      PROXY_SHARED_KEY / RATE_LIMIT_IP_SECRET (generated once per region, kept on re-runs)
+#   3. infra-owned, always set: REDIS_URL / NOTIF_REDIS_* (the region's Valkey + its password),
+#      PAYMENT_SERVICE_ADDR (payment-xlt gRPC); for k3s apps also REDIS_* / CELERY_* with the
+#      app's own Valkey DB (redisDb in k8s/apps/<app>/values.yaml)
 # The Valkey password is read from the cluster over SSM and masked; no value is logged.
 # Re-run after changing a secret. Values never go through git or Terraform.
 on:
@@ -27,7 +32,7 @@ on:
         default: all
         required: true
       restart:
-        description: Restart FE, BE and xelta-view so they pick up the new config
+        description: Restart FE, BE and the k3s apps so they pick up the new config
         type: boolean
         default: true
 
@@ -139,7 +144,29 @@ jobs:
           [ -n "$PW" ] || { echo "::error::empty Valkey password in ${NAME}"; exit 1; }
           echo "::add-mask::$PW"
 
-          # --- generated per-region keys: reuse what's already in S3, else generate
+          # --- the primary (Mumbai) bucket holds the env files every region starts from
+          PRIMARY_BUCKET="xelta-${ENVIRONMENT}-aps1-env-${ACCOUNT_ID}"
+          primary() {  # object, local file (empty if missing)
+            aws s3 cp --only-show-errors --region ap-south-1 "s3://${PRIMARY_BUCKET}/$1" "$2" 2>/dev/null || : > "$2"
+          }
+          # Region-specific keys never come from the primary's file: env-sync sets them per region.
+          strip() {  # in, out, extra args
+            local in="$1" out="$2"; shift 2
+            python3 -I scripts/env-strip.py "$in" "$@" \
+              --drop REDIS_URL --drop 'NOTIF_REDIS_*' --drop NOTIFICATION_REDIS_URL --drop NOTIFI_REDIS_TLS \
+              --drop PAYMENT_SERVICE_ADDR --drop PAYMENT_GRPC_ADDR --drop-internal PMT_REDIS_ > "$out"
+          }
+
+          # --- app .env bases: the GitHub secret if set, else the primary's S3 file
+          SRC_BE=secret; SRC_FE=secret
+          if [ -n "${BACKEND_ENV:-}" ]; then printf '%s\n' "$BACKEND_ENV" > "$W/in-backend.env"
+          else SRC_BE="s3://${PRIMARY_BUCKET}/backend.env"; primary backend.env "$W/p-backend.env"
+               strip "$W/p-backend.env" "$W/in-backend.env" --drop PROXY_SHARED_KEY --drop RATE_LIMIT_IP_SECRET; fi
+          if [ -n "${FRONTEND_ENV:-}" ]; then printf '%s\n' "$FRONTEND_ENV" > "$W/in-frontend.env"
+          else SRC_FE="s3://${PRIMARY_BUCKET}/frontend.env"; primary frontend.env "$W/p-frontend.env"
+               strip "$W/p-frontend.env" "$W/in-frontend.env" --drop PROXY_SHARED_KEY; fi
+
+          # --- generated per-region keys: reuse what's already in this region's S3, else generate
           aws s3 cp --only-show-errors "s3://${BUCKET}/backend.env" "$W/old-backend.env" 2>/dev/null || : > "$W/old-backend.env"
           aws s3 cp --only-show-errors "s3://${BUCKET}/frontend.env" "$W/old-frontend.env" 2>/dev/null || : > "$W/old-frontend.env"
           getkey() { sed -n "s/^$1=//p" "$2" | tail -1; }
@@ -149,66 +176,113 @@ jobs:
             [ -n "$v" ] || v="$(openssl rand -hex 32)"
             printf '%s' "$v"
           }
-          printf '%s\n' "${BACKEND_ENV:-}"    > "$W/in-backend.env"
-          printf '%s\n' "${FRONTEND_ENV:-}"   > "$W/in-frontend.env"
-          printf '%s\n' "${XELTA_VIEW_ENV:-}" > "$W/in-xelta-view.env"
           PROXY_KEY="$(gen_or_keep PROXY_SHARED_KEY "$W/in-backend.env" "$W/in-frontend.env" "$W/old-backend.env" "$W/old-frontend.env")"
           RL_SECRET="$(gen_or_keep RATE_LIMIT_IP_SECRET "$W/in-backend.env" "$W/old-backend.env")"
           echo "::add-mask::$PROXY_KEY"; echo "::add-mask::$RL_SECRET"
 
           # --- backend.env
-          cat > "$W/be-default.env" <<EOF
+          cat > "$W/be-default.env" <<EOT
           PMT_REDIS_HOST=${VK_HOST}
           PMT_REDIS_PORT=${VK_PORT}
           PMT_REDIS_USERNAME=default
           PMT_REDIS_PASSWORD=${PW}
           PROXY_SHARED_KEY=${PROXY_KEY}
           RATE_LIMIT_IP_SECRET=${RL_SECRET}
-          EOF
-          cat > "$W/be-force.env" <<EOF
+          EOT
+          cat > "$W/be-force.env" <<EOT
           REDIS_URL=redis://default:${PW}@${VK_HOST}:${VK_PORT}/0
           NOTIF_REDIS_URL=redis://default:${PW}@${VK_HOST}:${VK_PORT}/7
           NOTIF_REDIS_HOST=${VK_HOST}
           NOTIF_REDIS_PORT=${VK_PORT}
           NOTIF_REDIS_PASSWORD=${PW}
           NOTIF_REDIS_DB=7
-          EOF
+          PAYMENT_SERVICE_ADDR=${VK_HOST}:30115
+          PAYMENT_GRPC_ADDR=${VK_HOST}:30115
+          EOT
           python3 -I scripts/env-merge.py --base "$W/in-backend.env" --default "$W/be-default.env" --force "$W/be-force.env" > "$W/backend.env"
 
           # --- frontend.env
           printf 'PROXY_SHARED_KEY=%s\n' "$PROXY_KEY" > "$W/fe-default.env"
           python3 -I scripts/env-merge.py --base "$W/in-frontend.env" --default "$W/fe-default.env" > "$W/frontend.env"
 
-          # --- xelta-view (in-cluster Valkey address; same notification DB as the BE)
-          cat > "$W/xv-force.env" <<EOF
-          REDIS_URL=redis://default:${PW}@valkey.platform:6379/0
+          # --- PMT (payment queue) for k3s apps: the same Redis the BE uses
+          if [ "$(getkey PMT_REDIS_HOST "$W/backend.env")" = "$VK_HOST" ]; then
+            {
+              echo "PMT_REDIS_HOST=valkey.platform"; echo "PMT_REDIS_PORT=6379"
+              echo "PMT_REDIS_USERNAME=default"; echo "PMT_REDIS_PASSWORD=${PW}"
+              grep -E '^PMT_REDIS_DB=' "$W/backend.env" || true
+            } > "$W/pmt.env"
+          else
+            grep -E '^PMT_REDIS_' "$W/backend.env" > "$W/pmt.env" || : > "$W/pmt.env"
+          fi
+
+          # --- k3s apps: Secret apps/<app>-env for every k8s/apps/<app>
+          #     base = s3://<primary bucket>/apps/<app>.env (+ XELTA_VIEW_ENV for xelta-view),
+          #     Valkey/notification/payment addresses forced to this region's in-cluster services.
+          mkdir -p "$W/apps"
+          : > "$W/apps-summary.md"
+          for dir in k8s/apps/*/; do
+            app="$(basename "$dir")"
+            db="$(yq '.redisDb // 0' "$dir/values.yaml")"
+            [[ "$db" =~ ^[0-9]+$ ]] || { echo "::error::$app: redisDb must be a number"; exit 1; }
+            primary "apps/${app}.env" "$W/p-$app.env"
+            strip "$W/p-$app.env" "$W/in-$app.env" --drop REDIS_TLS --drop PMT_REDIS_TLS
+            : > "$W/sec-$app.env"
+            if [ "$app" = "xelta-view" ]; then printf '%s\n' "${XELTA_VIEW_ENV:-}" > "$W/sec-$app.env"; fi
+            cat > "$W/force-$app.env" <<EOT
+          REDIS_URL=redis://default:${PW}@valkey.platform:6379/${db}
+          REDIS_HOST=valkey.platform
+          REDIS_IP=valkey.platform
+          REDIS_PORT=6379
+          REDIS_USERNAME=default
+          REDIS_PASSWORD=${PW}
+          REDIS_DB=${db}
+          CELERY_BROKER_URL=redis://default:${PW}@valkey.platform:6379/${db}
+          CELERY_RESULT_BACKEND=redis://default:${PW}@valkey.platform:6379/${db}
           NOTIF_REDIS_HOST=valkey.platform
           NOTIF_REDIS_PORT=6379
           NOTIF_REDIS_PASSWORD=${PW}
           NOTIF_REDIS_DB=7
-          EOF
-          python3 -I scripts/env-merge.py --base "$W/in-xelta-view.env" --force "$W/xv-force.env" > "$W/xelta-view.env"
+          NOTIFICATION_REDIS_URL=redis://default:${PW}@valkey.platform:6379/7
+          PAYMENT_SERVICE_ADDR=payment-xlt.apps:50051
+          PAYMENT_GRPC_ADDR=payment-xlt.apps:50051
+          EOT
+            cat "$W/pmt.env" >> "$W/force-$app.env"
+            python3 -I scripts/env-merge.py --base "$W/in-$app.env" --base "$W/sec-$app.env" --force "$W/force-$app.env" > "$W/apps/$app.env"
+            base_keys=$(( $(grep -cE '^[A-Za-z_]' "$W/in-$app.env" || true) + $(grep -cE '^[A-Za-z_]' "$W/sec-$app.env" || true) ))
+            echo "- \`$app\`: redis DB ${db}, $(wc -l < "$W/apps/$app.env") keys (${base_keys} from the app's env)" >> "$W/apps-summary.md"
+          done
 
           # --- apply: S3 for ECS
           for f in backend frontend; do
             aws s3 cp --only-show-errors --sse AES256 "$W/$f.env" "s3://${BUCKET}/$f.env"
           done
 
-          # --- apply: k3s Secret for xelta-view (single quotes: expands on the server)
-          # shellcheck disable=SC2016
-          {
-            echo 'set -euo pipefail; umask 077; T="$(mktemp)"; trap '"'"'rm -f "$T"'"'"' EXIT'
-            echo "echo '$(base64 -w0 "$W/xelta-view.env")' | base64 -d > \"\$T\""
-            echo 'k3s kubectl -n apps get ns apps >/dev/null 2>&1 || k3s kubectl create ns apps'
-            echo 'k3s kubectl -n apps create secret generic xelta-view-env --from-env-file="$T" --dry-run=client -o yaml | k3s kubectl apply -f - >/dev/null'
-            echo 'echo "secret apps/xelta-view-env applied"'
-            if [ "$RESTART" = "true" ]; then
-              echo 'if k3s kubectl -n apps get deploy xelta-view >/dev/null 2>&1; then k3s kubectl -n apps rollout restart deploy/xelta-view; fi'
-            fi
-          } > "$W/xv.sh"
-          ssm "$W/xv.sh"
-
+          # --- apply: k3s Secrets, in batches (SSM parameters are size-limited).
+          #     Single quotes: expands on the server.
+          flush() {
+            [ -s "$W/batch.sh" ] || return 0
+            # shellcheck disable=SC2016
+            { echo 'set -euo pipefail; umask 077; T="$(mktemp)"; trap '"'"'rm -f "$T"'"'"' EXIT'
+              echo 'k3s kubectl get ns apps >/dev/null 2>&1 || k3s kubectl create ns apps'
+              cat "$W/batch.sh"; } > "$W/run.sh"
+            ssm "$W/run.sh"
+            : > "$W/batch.sh"
+          }
+          : > "$W/batch.sh"
+          for f in "$W"/apps/*.env; do
+            app="$(basename "$f" .env)"
+            # shellcheck disable=SC2016
+            {
+              echo "echo '$(base64 -w0 "$f")' | base64 -d > \"\$T\""
+              echo "k3s kubectl -n apps create secret generic ${app}-env --from-env-file=\"\$T\" --dry-run=client -o yaml | k3s kubectl apply -f - >/dev/null && echo \"secret apps/${app}-env applied\""
+            } >> "$W/batch.sh"
+            if [ "$(wc -c < "$W/batch.sh")" -gt 20000 ]; then flush; fi
+          done
+          flush
           if [ "$RESTART" = "true" ]; then
+            echo 'k3s kubectl -n apps rollout restart deploy 2>/dev/null || true' > "$W/batch.sh"
+            flush
             for s in frontend backend; do
               aws ecs update-service --cluster "$NAME" --service "$s" --force-new-deployment \
                 --query 'service.serviceName' --output text >/dev/null && echo "restarted ECS service $s"
@@ -218,16 +292,16 @@ jobs:
           keys() { cut -d= -f1 "$1" | tr '\n' ' '; }
           {
             echo "### ${NAME}"
-            echo "- \`s3://${BUCKET}/backend.env\`: $(wc -l < "$W/backend.env") keys"
-            echo "- \`s3://${BUCKET}/frontend.env\`: $(wc -l < "$W/frontend.env") keys"
-            echo "- Secret \`apps/xelta-view-env\`: $(wc -l < "$W/xelta-view.env") keys"
+            echo "- \`s3://${BUCKET}/backend.env\`: $(wc -l < "$W/backend.env") keys (app env from ${SRC_BE})"
+            echo "- \`s3://${BUCKET}/frontend.env\`: $(wc -l < "$W/frontend.env") keys (app env from ${SRC_FE})"
+            echo
+            echo "k3s Secrets (app env from \`s3://${PRIMARY_BUCKET}/apps/<app>.env\`):"
+            cat "$W/apps-summary.md"
             echo
             echo "<details><summary>key names (no values)</summary>"
             echo
             echo "backend: $(keys "$W/backend.env")"
             echo
             echo "frontend: $(keys "$W/frontend.env")"
-            echo
-            echo "xelta-view: $(keys "$W/xelta-view.env")"
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"

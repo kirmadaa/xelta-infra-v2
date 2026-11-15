@@ -1,0 +1,30 @@
+# reel-app: matchbest-group/Reel_App @ deploy/prod. Env: Secret apps/reel-app-env (env-sync).
+image:
+  repository: reel-app
+
+containerPort: 8000
+redisDb: 18
+
+resources:
+  requests: { cpu: 250m, memory: 512Mi }
+  limits: { memory: 2Gi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+
+probes:
+  path: /health
+  initialDelaySeconds: 30
+
+# Kong (ECS) -> server.<name>.k3s.internal:30103 (gateway_routes "reel-app": testapi.xelta.ai/reel)
+service:
+  nodePort: 30103
+
+# The image runs as root or a named user, which the kubelet can't verify as non-root.
+podSecurityContext:
+  runAsNonRoot: null
+  seccompProfile:
+    type: RuntimeDefault
