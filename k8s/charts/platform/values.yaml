@@ -24,13 +24,13 @@ valkey:
   global:
     enabled: false
     primaryRegion: ap-south-1
-    regions: [ap-south-1, eu-west-3, us-east-1]
+    regions: [ap-south-1, eu-west-3, us-east-2]
     masterName: xelta
     quorum: 2              # Sentinels that must agree the primary is down (of one per region)
     downAfterMs: 15000
     failoverTimeoutMs: 60000
     # Lower = preferred when Sentinel picks the new primary (0 = never promoted).
-    replicaPriority: { ap-south-1: 10, eu-west-3: 50, us-east-1: 100 }
+    replicaPriority: { ap-south-1: 10, eu-west-3: 50, us-east-2: 100 }
     # 0 = the primary keeps taking writes even if no replica is connected (Mumbai stays up
     # when the international links are down). 1 = refuse writes then (no split-brain writes).
     minReplicasToWrite: 0

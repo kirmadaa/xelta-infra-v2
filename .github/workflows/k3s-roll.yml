@@ -19,7 +19,7 @@ on:
       region:
         description: Region
         type: choice
-        options: [ap-south-1, eu-west-3, us-east-1]
+        options: [ap-south-1, eu-west-3, us-east-2, us-east-1]
         required: true
       nodes:
         description: Which nodes
@@ -53,7 +53,7 @@ jobs:
       - name: instance refresh
         run: |
           set -euo pipefail
-          case "$AWS_REGION" in ap-south-1) short=aps1 ;; eu-west-3) short=euw3 ;; us-east-1) short=use1 ;; esac
+          case "$AWS_REGION" in ap-south-1) short=aps1 ;; eu-west-3) short=euw3 ;; us-east-1) short=use1 ;; us-east-2) short=use2 ;; esac
           NAME="xelta-${ENVIRONMENT}-${short}"
           if [ "$NODES" = "server" ]; then ASG="${NAME}-k3s-server"; MIN=0; else ASG="${NAME}-k3s-agents"; MIN=50; fi
           N="$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" \

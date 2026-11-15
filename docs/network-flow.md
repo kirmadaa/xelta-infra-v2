@@ -8,7 +8,7 @@
 |---|---|---|---|
 | Mumbai | `ap-south-1` | `10.10.0.0/16` | Peering hub |
 | Paris | `eu-west-3` | `10.40.0.0/16` | Spoke |
-| N. Virginia | `us-east-1` | `10.30.0.0/16` | Spoke |
+| Ohio | `us-east-2` | `10.50.0.0/16` | Spoke |
 
 Frankfurt (`eu-central-1`) remains supported in the root module for retirement/cleanup, but is not enabled in the current production region map.
 
@@ -98,10 +98,10 @@ flowchart TB
       end
     end
 
-    subgraph N["N. Virginia · us-east-1 · 10.30.0.0/16"]
+    subgraph N["Ohio · us-east-2 · 10.50.0.0/16"]
       direction TB
       ALBN["Internet-facing ALB"]
-      subgraph NV["N. Virginia VPC · 2 AZs"]
+      subgraph NV["Ohio VPC · 2 AZs"]
         KN["Kong · ECS Fargate"]
         FEN["Frontend · ECS Fargate"]
         BEN["Backend · ECS Fargate"]
@@ -109,7 +109,7 @@ flowchart TB
         VN["Valkey :6379 / NodePort :30379"]
         XN["xelta-view · NodePort :30081"]
         CMN["Cloud Map private DNS"]
-        EN["N. Virginia ECR"]
+        EN["Ohio ECR"]
         SN["Private S3 buckets"]
         DBN["Private subnets"]
         IGN["Internet Gateway"]
@@ -220,8 +220,8 @@ These are currently example hostnames in `envs/prod/terraform.tfvars`; replace t
 Mumbai is the peering hub:
 
 - Mumbai `10.10.0.0/16` ↔ Paris `10.40.0.0/16`
-- Mumbai `10.10.0.0/16` ↔ N. Virginia `10.30.0.0/16`
-- Paris ↔ N. Virginia: no direct peering or transit route is configured.
+- Mumbai `10.10.0.0/16` ↔ Ohio `10.50.0.0/16`
+- Paris `10.40.0.0/16` ↔ Ohio `10.50.0.0/16`
 
 Terraform creates peer acceptors and reciprocal routes in every public/private route table. Peering provides IP routing only. It does not provision a database or open database ports; add destination-side security-group rules for any manually managed primary DB in Mumbai.
 

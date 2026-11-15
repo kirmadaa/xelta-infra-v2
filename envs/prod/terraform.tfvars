@@ -1,5 +1,5 @@
 # =====================================================================
-# PROD: Mumbai + Paris + N. Virginia
+# PROD: Mumbai + Paris + Ohio (N. Virginia being retired)
 # =====================================================================
 project     = "xelta"
 environment = "prod"
@@ -25,8 +25,13 @@ regions = {
     }
   }
 
+  # Being retired (EC2 vCPU quota too low). Delete this block once Ohio is live.
   "us-east-1" = {
     vpc_cidr = "10.30.0.0/16"
+  }
+
+  "us-east-2" = {
+    vpc_cidr = "10.50.0.0/16"
   }
 }
 
@@ -41,7 +46,7 @@ network = {
 }
 
 vpc_peering = {
-  enabled = true # full mesh: Mumbai <-> Paris <-> N. Virginia (global Valkey replication, your DBs)
+  enabled = true # full mesh: Mumbai <-> Paris <-> Ohio (global Valkey replication, your DBs)
 }
 
 # One Valkey for all regions (k8s/charts/platform): primary Mumbai, replicas Paris + N. Virginia.

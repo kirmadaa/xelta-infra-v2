@@ -73,9 +73,9 @@ N. Va.  server.xelta-prod-use1.k3s.internal:6380  replica
 - Each node runs on its region's k3s server with the host network, replicating over VPC peering.
 - Apps never connect to a node. They use HAProxy (`valkey.platform:6379`, NodePort 30379), which
   checks all three nodes and forwards to the one reporting `role:master`.
-- From Paris and N. Virginia every Redis call crosses to Mumbai (about +115 / +200 ms).
+- From Paris and Ohio every Redis call crosses to Mumbai (about +115 / +200 ms).
   Sessions, queues and job state are shared by all regions.
-- **Failover:** if Mumbai's node is down for 15 s, the Sentinels promote Paris (then N. Virginia).
+- **Failover:** if Mumbai's node is down for 15 s, the Sentinels promote Paris (then Ohio).
   HAProxy in every region follows within a few seconds; replication is asynchronous, so the last
   writes before the failure can be lost. Mumbai rejoins as a replica when it returns.
 - **Fail back to Mumbai** once it has caught up (it has the lowest replica priority, so it wins):

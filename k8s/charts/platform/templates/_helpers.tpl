@@ -1,6 +1,6 @@
 {{/* Region short name, e.g. ap-south-1 -> aps1 */}}
 {{- define "platform.short" -}}
-{{- $m := dict "ap-south-1" "aps1" "eu-central-1" "euc1" "eu-west-3" "euw3" "us-east-1" "use1" -}}
+{{- $m := dict "ap-south-1" "aps1" "eu-central-1" "euc1" "eu-west-3" "euw3" "us-east-1" "use1" "us-east-2" "use2" -}}
 {{- required (printf "unknown region %q" .) (get $m .) -}}
 {{- end -}}
 

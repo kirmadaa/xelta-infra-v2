@@ -1,6 +1,6 @@
 locals {
-  supported_regions = ["ap-south-1", "eu-central-1", "eu-west-3", "us-east-1"]
-  region_short      = { "ap-south-1" = "aps1", "eu-central-1" = "euc1", "eu-west-3" = "euw3", "us-east-1" = "use1" }
+  supported_regions = ["ap-south-1", "eu-central-1", "eu-west-3", "us-east-1", "us-east-2"]
+  region_short      = { "ap-south-1" = "aps1", "eu-central-1" = "euc1", "eu-west-3" = "euw3", "us-east-1" = "use1", "us-east-2" = "use2" }
 
   ssm_prefix = coalesce(var.ssm_parameter_prefix, "/${var.project}/${var.environment}")
 
@@ -119,7 +119,7 @@ module "eu_west_3" {
   gateway_routes       = var.gateway_routes
 }
 
-# ------------------------------------------------------------------ N. Virginia
+# ------------------------------------------------------------------ N. Virginia (being retired; kept so its resources can be destroyed)
 module "us_east_1" {
   source    = "../modules/region"
   count     = local.enabled["us-east-1"] ? 1 : 0
@@ -140,5 +140,29 @@ module "us_east_1" {
   ecr                  = var.ecr
   ecs_services         = local.cfg["us-east-1"].ecs_services
   k3s                  = local.cfg["us-east-1"].k3s
+  gateway_routes       = var.gateway_routes
+}
+
+# ------------------------------------------------------------------ Ohio
+module "us_east_2" {
+  source    = "../modules/region"
+  count     = local.enabled["us-east-2"] ? 1 : 0
+  providers = { aws = aws.us_east_2 }
+
+  name                 = local.cfg["us-east-2"].name
+  region               = "us-east-2"
+  vpc_cidr             = local.cfg["us-east-2"].vpc_cidr
+  az_count             = local.cfg["us-east-2"].az_count
+  nat_mode             = local.cfg["us-east-2"].nat_mode
+  enable_s3_endpoint   = var.network.enable_s3_endpoint
+  flow_logs            = var.network.flow_logs
+  certificate_arn      = local.cfg["us-east-2"].cert
+  ssm_parameter_prefix = local.ssm_prefix
+  ecs_schedule         = local.ecs_schedule
+  k3s_schedule         = local.k3s_schedule
+  ecs                  = local.cfg["us-east-2"].ecs
+  ecr                  = var.ecr
+  ecs_services         = local.cfg["us-east-2"].ecs_services
+  k3s                  = local.cfg["us-east-2"].k3s
   gateway_routes       = var.gateway_routes
 }

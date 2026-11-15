@@ -38,7 +38,16 @@ provider "aws" {
 
 provider "aws" {
   alias   = "us_east_1"
-  region  = "us-east-1" # N. Virginia
+  region  = "us-east-1" # N. Virginia (being retired; kept so its resources can be destroyed)
+  profile = var.aws_profile
+  default_tags {
+    tags = local.default_tags
+  }
+}
+
+provider "aws" {
+  alias   = "us_east_2"
+  region  = "us-east-2" # Ohio
   profile = var.aws_profile
   default_tags {
     tags = local.default_tags

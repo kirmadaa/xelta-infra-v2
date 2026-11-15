@@ -14,7 +14,7 @@ REGION="${1:?usage: $0 <region> [env] [local-port]}"
 ENVIRONMENT="${2:-prod}"
 PORT="${3:-8080}"
 case "$REGION" in
-  ap-south-1) SHORT=aps1 ;; eu-west-3) SHORT=euw3 ;; us-east-1) SHORT=use1 ;; eu-central-1) SHORT=euc1 ;;
+  ap-south-1) SHORT=aps1 ;; eu-west-3) SHORT=euw3 ;; us-east-1) SHORT=use1 ;; us-east-2) SHORT=use2 ;; eu-central-1) SHORT=euc1 ;;
   *) echo "unknown region $REGION" >&2; exit 1 ;;
 esac
 NAME="xelta-${ENVIRONMENT}-${SHORT}"

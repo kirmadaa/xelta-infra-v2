@@ -1,5 +1,5 @@
 # Global Valkey (k8s/charts/platform): one node per region on the k3s server
-# (hostNetwork), primary in Mumbai, replicas in Paris and N. Virginia, a Sentinel
+# (hostNetwork), primary in Mumbai, replicas in Paris and Ohio, a Sentinel
 # per region for automatic failover. Needs, between the regions:
 #   - VPC peering (peering.tf, full mesh)
 #   - each region resolving the others' server.<name>.k3s.internal
@@ -12,6 +12,7 @@ locals {
     "ap-south-1" = try(module.ap_south_1[0], null)
     "eu-west-3"  = try(module.eu_west_3[0], null)
     "us-east-1"  = try(module.us_east_1[0], null)
+    "us-east-2"  = try(module.us_east_2[0], null)
   }
   # Static (tfvars) so for_each keys are known at plan time; the module outputs are values only.
   gv_regions = [for r in keys(local.gv_mods) : r if local.enabled[r]]
@@ -73,6 +74,17 @@ resource "aws_vpc_security_group_ingress_rule" "global_valkey_use1" {
   provider          = aws.us_east_1
   for_each          = { for k, v in local.gv_ingress : k => v if v.region == "us-east-1" }
   security_group_id = module.us_east_1[0].k3s_security_group_id
+  cidr_ipv4         = each.value.cidr
+  from_port         = each.value.port
+  to_port           = each.value.port
+  ip_protocol       = "tcp"
+  description       = "global Valkey ${each.value.what} from ${each.value.from}"
+}
+
+resource "aws_vpc_security_group_ingress_rule" "global_valkey_use2" {
+  provider          = aws.us_east_2
+  for_each          = { for k, v in local.gv_ingress : k => v if v.region == "us-east-2" }
+  security_group_id = module.us_east_2[0].k3s_security_group_id
   cidr_ipv4         = each.value.cidr
   from_port         = each.value.port
   to_port           = each.value.port
