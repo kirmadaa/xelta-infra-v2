@@ -11,6 +11,8 @@ Per region (Mumbai `ap-south-1`, Paris `eu-west-3`, N. Virginia `us-east-1`; Fra
 | **Valkey** | Queues (BullMQ, Celery, RQ) and cache, on the k3s server node | AOF on its persistent EBS volume |
 | **ECR** | The region's own image repositories | No cross-region replication; `build-image` pushes to each region |
 
+**Network architecture:** [Production network flow diagram](docs/network-flow.md) — regional VPCs, ALB → Kong routing, ECS/Cloud Map, k3s/Valkey, inter-region peering, image publishing, and security caveats.
+
 **Machines:** memory-optimised Graviton4 (`r8g`, 8 GiB per vCPU) with `r7g`/`r8gd`/`r7gd` of the same shape as Spot fallbacks. Every region in an env uses **identical** instance types: they're set once in `k3s` and can't be overridden per region.
 
 | Env | Server (1 per region, On-Demand) | Agents (0..N, 50% Spot) |
