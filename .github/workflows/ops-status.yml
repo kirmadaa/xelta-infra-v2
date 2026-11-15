@@ -97,3 +97,33 @@ jobs:
           done
           aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$IID" \
             --query '[Status, StandardOutputContent, StandardErrorContent]' --output text
+
+      - name: Valkey replication and Sentinel (via SSM)
+        run: |
+          # shellcheck disable=SC2016 # backticks are JMESPath literals, not shell
+          IID=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "${NAME}-k3s-server" \
+                --query 'AutoScalingGroups[0].Instances[?LifecycleState==`InService`].InstanceId | [0]' --output text)
+          if [ -z "$IID" ] || [ "$IID" = "None" ]; then echo "no running server instance"; exit 0; fi
+          # The password stays on the node: read from the Secret into a variable, never echoed.
+          cat > s.sh <<'SH'
+          export K="k3s kubectl -n platform"
+          export REDISCLI_AUTH="$($K get secret valkey-auth -o jsonpath='{.data.password}' | base64 -d)"
+          P=$($K get pod -l app.kubernetes.io/name=valkey -o name | head -1)
+          echo "== pods"; $K get pods -o wide 2>&1 | grep -E 'NAME|valkey'
+          echo "== replication"
+          $K exec "$P" -c valkey -- env REDISCLI_AUTH="$REDISCLI_AUTH" sh -c 'valkey-cli -p 6380 info replication; echo "dbsize: $(valkey-cli -p 6380 dbsize)"' 2>&1 \
+            | grep -E '^(role|master_host|master_link_status|master_last_io|connected_slaves|slave[0-9]|dbsize)'
+          echo "== sentinel"
+          $K exec "$P" -c sentinel -- env REDISCLI_AUTH="$REDISCLI_AUTH" sh -c 'valkey-cli -p 26379 sentinel get-master-addr-by-name xelta; valkey-cli -p 26379 sentinel ckquorum xelta' 2>&1
+          SH
+          CMD_ID=$(aws ssm send-command --instance-ids "$IID" --document-name AWS-RunShellScript \
+            --comment "ops-status valkey" \
+            --parameters "$(jq -cn --rawfile s s.sh '{commands:[$s]}')" \
+            --query 'Command.CommandId' --output text)
+          for _ in $(seq 1 30); do
+            STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$IID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$STATUS" in Success|Failed|Cancelled|TimedOut) break ;; esac
+            sleep 4
+          done
+          aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$IID" \
+            --query '[Status, StandardOutputContent, StandardErrorContent]' --output text
