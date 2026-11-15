@@ -1,0 +1,2 @@
+image:
+  tag: "1728e0868d0e" # reel-app@deploy/prod (build-image tags = commit SHA)

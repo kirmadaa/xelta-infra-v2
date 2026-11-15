@@ -1,0 +1,2 @@
+image:
+  tag: "91f8e400c27a" # xelta-giant@deploy/prod (build-image tags = commit SHA)

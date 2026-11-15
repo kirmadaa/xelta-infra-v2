@@ -1,0 +1,2 @@
+image:
+  tag: "885dc62f850f" # website-generator@deploy/prod (build-image tags = commit SHA)

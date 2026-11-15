@@ -1,0 +1,2 @@
+image:
+  tag: "747912206bc4" # ai-avatar@deploy/prod (build-image tags = commit SHA)

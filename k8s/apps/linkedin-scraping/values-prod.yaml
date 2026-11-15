@@ -1,0 +1,2 @@
+image:
+  tag: "4ea8b5c2ea91" # linkedin-scraping@deploy/prod (build-image tags = commit SHA)
