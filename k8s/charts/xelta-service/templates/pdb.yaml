@@ -8,6 +8,9 @@ metadata:
     {{- include "xs.labels" . | nindent 4 }}
 spec:
   maxUnavailable: {{ .Values.pdb.maxUnavailable }}
+  # A pod that is not Ready (crash-looping, starting) may always be evicted: otherwise a broken
+  # single-replica service uses up the budget and blocks node drains and autoscaler scale-down.
+  unhealthyPodEvictionPolicy: AlwaysAllow
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ include "xs.name" . }}
