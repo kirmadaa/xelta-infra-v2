@@ -60,7 +60,7 @@ ecr = {
     "advanced-ai-avatar", "ai-video-stitcher", "ai-voice-cover", "comic-flow", "dubbing",
     "homedesign", "linkedin-scraping", "mix-board", "payment-xlt", "photo-lab",
     "website-generator", "worker-payment", "xelta-what-next", "xelta-food-partition", "xelta-giant",
-    "xlt-academy", "xlt-face-swapper", "xlt-outfit-switch", "xlt-ai-influencer", "xlt-anime-video",
+    "xlt-face-swapper", "xlt-outfit-switch", "xlt-ai-influencer", "xlt-anime-video",
     "xlt-audio-enhancer", "xlt-cinematic-studio", "xlt-microdrama-editable", "xlt-text-to-song",
     "xlt-virality-predictor", "xlturl-to-add",
   ]

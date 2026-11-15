@@ -1,0 +1,2 @@
+image:
+  tag: "5912c67866c8" # payment-xlt@deploy/prod (build-image tags = commit SHA)

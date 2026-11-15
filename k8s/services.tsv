@@ -24,7 +24,6 @@ worker-payment	worker-payment	deploy/prod	.	dockerfile	arm64
 xelta-what-next	xelta-what-next	deploy/prod	.	Dockerfile	arm64
 xelta-food-partition	xelta_food_partition	deploy/prod	.	Dockerfile	arm64
 xelta-giant	xelta_giant	deploy/prod	.	Dockerfile	arm64
-xlt-academy	xlt-academy	deploy/staging	.	Dockerfile	arm64
 xlt-face-swapper	xlt-face-swapper	deploy/prod	.	Dockerfile	arm64
 xlt-outfit-switch	xlt_Outfit_Switch	deploy/prod	.	Dockerfile	arm64
 xlt-ai-influencer	xlt_ai_influencer	deploy/prod	.	Dockerfile	arm64

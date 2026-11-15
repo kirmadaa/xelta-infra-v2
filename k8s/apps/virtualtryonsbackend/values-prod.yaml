@@ -1,0 +1,2 @@
+image:
+  tag: "457e8dbadcc0" # virtualtryonsbackend@deploy/prod (build-image tags = commit SHA)

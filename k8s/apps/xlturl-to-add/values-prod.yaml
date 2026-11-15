@@ -1,0 +1,2 @@
+image:
+  tag: "275570ee17d4" # xlturl-to-add@deploy/prod (build-image tags = commit SHA)

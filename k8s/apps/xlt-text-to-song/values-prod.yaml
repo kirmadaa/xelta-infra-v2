@@ -1,0 +1,2 @@
+image:
+  tag: "10a90ce96e36" # xlt-text-to-song@deploy/prod (build-image tags = commit SHA)

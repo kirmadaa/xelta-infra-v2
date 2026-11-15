@@ -1,0 +1,2 @@
+image:
+  tag: "ee731c3eba8f" # xlt-cinematic-studio@deploy/prod (build-image tags = commit SHA)

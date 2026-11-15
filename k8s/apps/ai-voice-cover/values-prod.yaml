@@ -1,0 +1,2 @@
+image:
+  tag: "e2945f7d60fd" # ai-voice-cover@deploy/prod (build-image tags = commit SHA)

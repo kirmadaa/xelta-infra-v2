@@ -1,0 +1,2 @@
+image:
+  tag: "d76675626bcf" # ai-video-stitcher@deploy/prod (build-image tags = commit SHA)

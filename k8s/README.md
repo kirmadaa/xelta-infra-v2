@@ -46,7 +46,6 @@ route strips its prefix: `testapi.xelta.ai/dubbing/x` reaches dubbing as `/x`.
 | xelta-ugc | 30105 | testapi.xelta.ai/ugc | 20 |
 | xelta-view | 30081 | testapi.xelta.ai/agent | 0 |
 | xelta-what-next | 30118 | testapi.xelta.ai/what-next | 33 |
-| xlt-academy | 30121 | - | 36 |
 | xlt-ai-influencer | 30124 | testapi.xelta.ai/ai-influencer | 39 |
 | xlt-anime-video | 30125 | testapi.xelta.ai/anime | 40 |
 | xlt-audio-enhancer | 30126 | testapi.xelta.ai/audio-enhancer | 41 |
