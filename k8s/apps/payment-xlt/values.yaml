@@ -6,7 +6,7 @@ containerPort: 5050
 redisDb: 29
 
 resources:
-  requests: { cpu: 100m, memory: 256Mi }
+  requests: { memory: 256Mi }
   limits: { memory: 1Gi }
 
 # One instance (pm2 ran a single fork): payment webhooks and background jobs must not run twice.

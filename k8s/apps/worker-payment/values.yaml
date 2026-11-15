@@ -6,7 +6,7 @@ containerPort: null
 redisDb: 32
 
 resources:
-  requests: { cpu: 100m, memory: 256Mi }
+  requests: { memory: 256Mi }
   limits: { memory: 1Gi }
 
 # The image runs as root or a named user, which the kubelet can't verify as non-root.
