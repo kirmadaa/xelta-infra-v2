@@ -278,6 +278,8 @@ jobs:
           : > "$W/apps-summary.md"
           for dir in k8s/apps/*/; do
             app="$(basename "$dir")"
+            # Not deployed in this env (no values-<env>.yaml, e.g. values-prod.yaml.off): skip.
+            [ -f "$dir/values-${ENVIRONMENT}.yaml" ] || continue
             db="$(yq '.redisDb // 0' "$dir/values.yaml")"
             [[ "$db" =~ ^[0-9]+$ ]] || { echo "::error::$app: redisDb must be a number"; exit 1; }
             primary "apps/${app}.env" "$W/p-$app.env"

@@ -1,4 +1,8 @@
-{{- if .Values.pdb.enabled }}
+{{- /* Only with 2+ replicas: with one replica a budget protects nothing, and while that pod
+       is not Ready the cluster-autoscaler sees disruptionsAllowed 0 and keeps the node forever
+       (it does not honour unhealthyPodEvictionPolicy). */}}
+{{- $min := ternary .Values.autoscaling.minReplicas .Values.replicas .Values.autoscaling.enabled | int }}
+{{- if and .Values.pdb.enabled (ge $min 2) }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
