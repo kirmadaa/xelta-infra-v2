@@ -19,6 +19,7 @@ case "$REGION" in
 esac
 NAME="xelta-${ENVIRONMENT}-${SHORT}"
 
+# shellcheck disable=SC2016 # backticks are JMESPath literals
 ID="$(aws autoscaling describe-auto-scaling-groups --region "$REGION" \
         --auto-scaling-group-names "${NAME}-k3s-server" \
         --query 'AutoScalingGroups[0].Instances[?LifecycleState==`InService`].InstanceId | [0]' --output text)"
