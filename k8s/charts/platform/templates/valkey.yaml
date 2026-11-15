@@ -7,6 +7,7 @@
 {{- $sentinels := list }}
 {{- range $regions }}{{ if ne . $region }}{{ $sentinels = append $sentinels (include "platform.serverHost" (dict "root" $ "region" .)) }}{{ end }}{{ end }}
 {{- $prio := ternary (get $g.replicaPriority $region | default 100) 100 $g.enabled }}
+{{- $cm := include "platform.valkeyConfigData" (dict "v" $v "g" $g "me" $me "primary" $primary "sentinels" $sentinels "prio" $prio) }}
 # Valkey: one node per region on the k3s server (hostNetwork, so the other regions
 # reach it at server.<name>.k3s.internal:{{ $v.port }} over VPC peering).
 # global.enabled: {{ $g.primaryRegion }} is the primary, the other regions replicate it,
@@ -19,78 +20,7 @@ metadata:
   name: valkey-config
   namespace: {{ .Release.Namespace }}
 data:
-  init.sh: |
-    #!/bin/sh
-    # Writes /data/conf/valkey.conf (every start) and seeds /data/conf/sentinel.conf
-    # (first start only: Sentinel rewrites it with what it learns, e.g. after a failover).
-    set -eu
-    umask 077
-    C=/data/conf; mkdir -p "$C"
-    ME="{{ $me }}"
-    MASTER=""
-    {{- if $g.enabled }}
-    # Who is primary now? Ask the other regions' Sentinels; a node that comes back
-    # after a failover must rejoin as a replica of the new primary.
-    for s in {{ join " " $sentinels }}; do
-      m="$(timeout 3 valkey-cli -h "$s" -p {{ $v.sentinelPort }} -a "$VALKEY_PASSWORD" --no-auth-warning \
-            SENTINEL get-master-addr-by-name {{ $g.masterName }} 2>/dev/null | head -1 || true)"
-      if [ -n "$m" ]; then MASTER="$m"; echo "sentinel $s: primary is $m"; break; fi
-    done
-    {{- end }}
-    [ -n "$MASTER" ] || MASTER="{{ $primary }}"
-    cat > "$C/valkey.conf" <<EOF
-    port {{ $v.port }}
-    bind 0.0.0.0
-    protected-mode no
-    dir /data
-    appendonly yes
-    appendfsync everysec
-    save 900 1 300 100
-    maxmemory {{ $v.maxmemory }}
-    maxmemory-policy noeviction
-    databases {{ $v.databases }}
-    tcp-keepalive 60
-    timeout 0
-    repl-backlog-size {{ $v.replBacklogSize }}
-    repl-timeout 120
-    replica-announce-ip $ME
-    replica-announce-port {{ $v.port }}
-    replica-priority {{ $prio }}
-    min-replicas-to-write {{ ternary $g.minReplicasToWrite 0 $g.enabled }}
-    min-replicas-max-lag 30
-    EOF
-    if [ "$MASTER" != "$ME" ]; then
-      echo "replicaof $MASTER {{ $v.port }}" >> "$C/valkey.conf"
-      echo "role: replica of $MASTER"
-    else
-      echo "role: primary"
-    fi
-    {{- if $g.enabled }}
-    if [ ! -s "$C/sentinel.conf" ]; then
-      cat > "$C/sentinel.conf" <<EOF
-    port {{ $v.sentinelPort }}
-    bind 0.0.0.0
-    protected-mode no
-    dir /data
-    sentinel resolve-hostnames yes
-    sentinel announce-hostnames yes
-    sentinel announce-ip $ME
-    sentinel announce-port {{ $v.sentinelPort }}
-    sentinel monitor {{ $g.masterName }} $MASTER {{ $v.port }} {{ $g.quorum }}
-    sentinel down-after-milliseconds {{ $g.masterName }} {{ $g.downAfterMs }}
-    sentinel failover-timeout {{ $g.masterName }} {{ $g.failoverTimeoutMs }}
-    sentinel parallel-syncs {{ $g.masterName }} 1
-    EOF
-      echo "sentinel.conf seeded (monitoring $MASTER)"
-    fi
-    # The password may have changed: always (re)write the auth lines.
-    sed -i -e '/^requirepass /d' -e '/^sentinel auth-pass /d' -e '/^sentinel sentinel-pass /d' "$C/sentinel.conf"
-    {
-      echo "requirepass $VALKEY_PASSWORD"
-      echo "sentinel auth-pass {{ $g.masterName }} $VALKEY_PASSWORD"
-      echo "sentinel sentinel-pass $VALKEY_PASSWORD"
-    } >> "$C/sentinel.conf"
-    {{- end }}
+{{ $cm | indent 2 }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -110,7 +40,7 @@ spec:
       labels:
         app.kubernetes.io/name: valkey
       annotations:
-        checksum/config: {{ dict "v" $v "me" $me "primary" $primary "sentinels" $sentinels | toJson | sha256sum | trunc 16 }}
+        checksum/config: {{ $cm | sha256sum | trunc 16 }}
     spec:
       nodeSelector:
         role: server
@@ -208,3 +138,84 @@ spec:
         resources:
           requests:
             storage: {{ $v.storage }}
+
+{{- define "platform.valkeyConfigData" -}}
+init.sh: |
+  #!/bin/sh
+  # Writes /data/conf/valkey.conf (every start) and seeds /data/conf/sentinel.conf
+  # (first start only: Sentinel rewrites it with what it learns, e.g. after a failover).
+  set -eu
+  umask 077
+  C=/data/conf; mkdir -p "$C"
+  ME="{{ $.me }}"
+  MASTER=""
+  {{- if $.g.enabled }}
+  # Who is primary now? Ask the other regions' Sentinels; a node that comes back
+  # after a failover must rejoin as a replica of the new primary.
+  for s in {{ join " " $.sentinels }}; do
+    m="$(timeout 3 valkey-cli -h "$s" -p {{ $.v.sentinelPort }} -a "$VALKEY_PASSWORD" --no-auth-warning \
+          SENTINEL get-master-addr-by-name {{ $.g.masterName }} 2>/dev/null | head -1 || true)"
+    # valkey-cli prints errors (NOAUTH, ...) on stdout: accept only a host name or IP.
+    case "$m" in
+      ""|*[!a-zA-Z0-9.-]*) echo "sentinel $s: no usable answer" ;;
+      *) MASTER="$m"; echo "sentinel $s: primary is $m"; break ;;
+    esac
+  done
+  {{- end }}
+  [ -n "$MASTER" ] || MASTER="{{ $.primary }}"
+  cat > "$C/valkey.conf" <<EOF
+  port {{ $.v.port }}
+  bind 0.0.0.0
+  protected-mode no
+  dir /data
+  appendonly yes
+  appendfsync everysec
+  save 900 1 300 100
+  maxmemory {{ $.v.maxmemory }}
+  maxmemory-policy noeviction
+  databases {{ $.v.databases }}
+  tcp-keepalive 60
+  timeout 0
+  repl-backlog-size {{ $.v.replBacklogSize }}
+  repl-timeout 120
+  replica-announce-ip $ME
+  replica-announce-port {{ $.v.port }}
+  replica-priority {{ $.prio }}
+  min-replicas-to-write {{ ternary $.g.minReplicasToWrite 0 $.g.enabled }}
+  min-replicas-max-lag 30
+  EOF
+  if [ "$MASTER" != "$ME" ]; then
+    echo "replicaof $MASTER {{ $.v.port }}" >> "$C/valkey.conf"
+    echo "role: replica of $MASTER"
+  else
+    echo "role: primary"
+  fi
+  {{- if $.g.enabled }}
+  if [ ! -s "$C/sentinel.conf" ]; then
+    cat > "$C/sentinel.conf" <<EOF
+  port {{ $.v.sentinelPort }}
+  bind 0.0.0.0
+  protected-mode no
+  dir /data
+  sentinel resolve-hostnames yes
+  sentinel announce-hostnames yes
+  sentinel announce-ip $ME
+  sentinel announce-port {{ $.v.sentinelPort }}
+  sentinel monitor {{ $.g.masterName }} $MASTER {{ $.v.port }} {{ $.g.quorum }}
+  sentinel down-after-milliseconds {{ $.g.masterName }} {{ $.g.downAfterMs }}
+  sentinel failover-timeout {{ $.g.masterName }} {{ $.g.failoverTimeoutMs }}
+  sentinel parallel-syncs {{ $.g.masterName }} 1
+  EOF
+    echo "sentinel.conf seeded (monitoring $MASTER)"
+  fi
+  # The password may have changed: always (re)write the auth lines. Sentinel's own
+  # config rewrite turns requirepass into a "user default ... #<sha256>" line, which
+  # would keep the old password, so drop that too.
+  sed -i -e '/^requirepass /d' -e '/^user default /d' -e '/^sentinel auth-pass /d' -e '/^sentinel sentinel-pass /d' "$C/sentinel.conf"
+  {
+    echo "requirepass $VALKEY_PASSWORD"
+    echo "sentinel auth-pass {{ $.g.masterName }} $VALKEY_PASSWORD"
+    echo "sentinel sentinel-pass $VALKEY_PASSWORD"
+  } >> "$C/sentinel.conf"
+  {{- end }}
+{{- end }}
