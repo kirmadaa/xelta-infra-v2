@@ -1,0 +1,162 @@
+{{- $v := .Values.valkey }}
+{{- $h := $v.haproxy }}
+{{- $regions := include "platform.valkeyRegions" . | fromJsonArray }}
+# The address every app uses: valkey.platform:6379 (k3s pods) and NodePort
+# {{ $v.nodePort }} on any k3s node (ECS tasks). HAProxy checks every region's Valkey
+# node and forwards only to the one reporting role:master, so after a Sentinel
+# failover traffic follows the new primary (existing connections are closed).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: valkey-proxy
+  namespace: {{ .Release.Namespace }}
+data:
+  haproxy.cfg: |
+    global
+      maxconn 20000
+      log stdout format raw local0 notice
+
+    resolvers vpc
+      parse-resolv-conf
+      hold valid 10s
+      hold obsolete 30s
+
+    defaults
+      mode tcp
+      log global
+      timeout connect 5s
+      # Blocking queue commands (BullMQ, Celery) keep connections idle for long.
+      timeout client 24h
+      timeout server 24h
+      option tcpka
+
+    frontend valkey
+      bind :6379
+      default_backend primary
+
+    backend primary
+      option tcp-check
+      tcp-check connect
+      tcp-check send "AUTH ${VALKEY_PASSWORD}\r\n"
+      tcp-check expect string +OK
+      tcp-check send "INFO replication\r\n"
+      tcp-check expect string role:master
+      tcp-check send "QUIT\r\n"
+      tcp-check expect string +OK
+      default-server check inter 2s fall 2 rise 2 resolvers vpc init-addr last,libc,none on-marked-down shutdown-sessions
+      {{- range $regions }}
+      server {{ include "platform.short" . }} {{ include "platform.serverHost" (dict "root" $ "region" .) }}:{{ $v.port }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey-proxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: valkey-proxy
+spec:
+  replicas: {{ $h.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey-proxy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: valkey-proxy
+      annotations:
+        checksum/config: {{ dict "v" $v "regions" $regions | toJson | sha256sum | trunc 16 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 99
+        runAsGroup: 99
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: valkey-proxy
+      containers:
+        - name: haproxy
+          image: {{ $h.image }}
+          env:
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: valkey-auth, key: password }
+          ports:
+            - name: valkey
+              containerPort: 6379
+          readinessProbe:
+            tcpSocket: { port: valkey }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: valkey }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /usr/local/etc/haproxy, readOnly: true }
+            - { name: run, mountPath: /var/run }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap:
+            name: valkey-proxy
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: valkey-proxy
+  namespace: {{ .Release.Namespace }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey-proxy
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: valkey-proxy
+  ports:
+    - name: valkey
+      port: 6379
+      targetPort: valkey
+---
+# For ECS tasks (FE/BE): any k3s node forwards this port to HAProxy. The k3s
+# security group only lets ECS tasks and the ALB reach NodePorts.
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey-nodeport
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: valkey-proxy
+  ports:
+    - name: valkey
+      port: 6379
+      targetPort: valkey
+      nodePort: {{ $v.nodePort }}

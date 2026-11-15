@@ -92,3 +92,8 @@ output "acm_certificate_status" {
   description = "Status of the managed ALB certificate."
   value       = module.ecs.acm_certificate_status
 }
+
+output "k3s_zone_id" {
+  description = "Private hosted zone <name>.k3s.internal."
+  value       = module.k3s.zone_id
+}

@@ -42,3 +42,8 @@ output "server_data_volume_id" {
   description = "Persistent EBS volume holding k3s server state."
   value       = aws_ebs_volume.server_data.id
 }
+
+output "zone_id" {
+  description = "Private hosted zone <name>.k3s.internal (server.<name>.k3s.internal)."
+  value       = aws_route53_zone.this.zone_id
+}

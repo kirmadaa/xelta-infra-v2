@@ -82,6 +82,7 @@ variable "ecs" {
     edge = object({
       mode            = string
       gateway_service = string
+      direct_services = list(string)
     })
     service_discovery_namespace = string
   })
