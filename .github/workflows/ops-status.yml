@@ -113,6 +113,9 @@ jobs:
           echo "== replication"
           $K exec "$P" -c valkey -- env REDISCLI_AUTH="$REDISCLI_AUTH" sh -c 'valkey-cli -p 6380 info replication; echo "dbsize: $(valkey-cli -p 6380 dbsize)"' 2>&1 \
             | grep -E '^(role|master_host|master_link_status|master_last_io|connected_slaves|slave[0-9]|dbsize)'
+          echo "== logs"
+          for c in init valkey sentinel; do echo "-- $c"; $K logs valkey-0 -c $c --tail=25 2>&1; echo "-- $c (previous)"; $K logs valkey-0 -c $c --previous --tail=25 2>&1 | tail -25; done
+          $K get pod valkey-0 -o jsonpath='{range .status.containerStatuses[*]}{.name} {.lastState.terminated.reason} {.lastState.terminated.exitCode}{"\n"}{end}'
           echo "== sentinel"
           $K exec "$P" -c sentinel -- env REDISCLI_AUTH="$REDISCLI_AUTH" sh -c 'valkey-cli -p 26379 sentinel get-master-addr-by-name xelta; valkey-cli -p 26379 sentinel ckquorum xelta' 2>&1
           SH
