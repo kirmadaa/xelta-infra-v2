@@ -205,6 +205,13 @@ no copy elsewhere.
 Optional GCP key file for xelta-view (not handled by `env-sync`):
 `k3s kubectl -n apps create secret generic xelta-view-gcp --from-file=xelta-gcp.json`
 
+## Turning a service off / on in an env
+
+Argo CD deploys an app in an env only if `k8s/apps/<app>/values-<env>.yaml` exists.
+- **Off:** rename it to `values-<env>.yaml.off` and merge. Argo CD deletes the app's
+  resources in every region; its config (and pinned image tag) stays in git, and env-sync skips it.
+- **On:** rename it back and merge (then run env-sync so its `<app>-env` Secret is current).
+
 ## Adding a service
 
 1. A line in `k8s/services.tsv`, the name in `build-image`'s service list, and in
