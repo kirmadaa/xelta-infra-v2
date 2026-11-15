@@ -109,6 +109,7 @@ jobs:
           export K="k3s kubectl -n platform"
           export REDISCLI_AUTH="$($K get secret valkey-auth -o jsonpath='{.data.password}' | base64 -d)"
           P=$($K get pod -l app.kubernetes.io/name=valkey -o name | head -1)
+          echo "== argo"; k3s kubectl -n argocd get applications -o custom-columns=NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REV:.status.sync.revision,OP:.status.operationState.phase,MSG:.status.operationState.message 2>&1 | cut -c1-220
           echo "== pods"; $K get pods -o wide 2>&1 | grep -E 'NAME|valkey'
           echo "== replication"
           $K exec "$P" -c valkey -- env REDISCLI_AUTH="$REDISCLI_AUTH" sh -c 'valkey-cli -p 6380 info replication; echo "dbsize: $(valkey-cli -p 6380 dbsize)"' 2>&1 \
