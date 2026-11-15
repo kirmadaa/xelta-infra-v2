@@ -19,7 +19,7 @@ on:
       region:
         description: Region (all = every region enabled in the env's tfvars)
         type: choice
-        options: [all, ap-south-1, eu-west-3, us-east-1]
+        options: [all, ap-south-1, eu-west-3, us-east-2, us-east-1]
         default: all
         required: true
 
@@ -85,7 +85,7 @@ jobs:
         run: |
           ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
           case "$AWS_REGION" in
-            ap-south-1) short=aps1 ;; eu-central-1) short=euc1 ;; eu-west-3) short=euw3 ;; us-east-1) short=use1 ;;
+            ap-south-1) short=aps1 ;; eu-central-1) short=euc1 ;; eu-west-3) short=euw3 ;; us-east-1) short=use1 ;; us-east-2) short=use2 ;;
             *) echo "::error::unknown region $AWS_REGION"; exit 1 ;;
           esac
           NAME="xelta-${ENVIRONMENT}-${short}"

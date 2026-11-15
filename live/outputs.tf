@@ -4,6 +4,7 @@ locals {
     { for m in module.eu_central_1 : "eu-central-1" => m },
     { for m in module.eu_west_3 : "eu-west-3" => m },
     { for m in module.us_east_1 : "us-east-1" => m },
+    { for m in module.us_east_2 : "us-east-2" => m },
   )
 }
 

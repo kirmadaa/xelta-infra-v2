@@ -13,7 +13,7 @@ the service by host/path: `gateway_routes` in `envs/prod/terraform.tfvars`.
 New service = one `gateway_routes` entry (e.g. `paths = ["/dubbing"]`); the Worker never changes.
 
 ## Setup (zone xelta.ai)
-1. DNS, all **Proxied**: `origin-aps1`, `origin-euw3`, `origin-use1` as CNAMEs to each region's
+1. DNS, all **Proxied**: `origin-aps1`, `origin-euw3`, `origin-use2` as CNAMEs to each region's
    ALB (Terraform output `regions.<region>.alb_dns_name`); `test` and `testapi` as CNAMEs to
    `origin-aps1.xelta.ai`. ACM validation CNAMEs (output `acm_validation_records`): **DNS only**.
 2. Workers & Pages → Create → paste `worker.js` → Deploy → Settings → Domains & Routes:
