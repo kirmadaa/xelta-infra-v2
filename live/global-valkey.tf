@@ -26,16 +26,16 @@ locals {
     } if p[0] != p[1]
   } : {}
 
-  # per region: the other regions' VPC CIDRs x {valkey, sentinel}
+  # (region, other region, port): the other regions' VPC CIDRs x {valkey, sentinel}.
+  # Flat, with static keys; each region's resource filters its own entries.
   gv_ingress = {
-    for r in local.gv_regions : r => local.gv_on ? {
-      for p in setproduct([for o in local.gv_regions : o if o != r], keys(local.gv_ports)) : "${p[0]}-${p[1]}" => {
-        cidr = local.gv_mods[p[0]].vpc_cidr
-        port = local.gv_ports[p[1]]
-        what = p[1]
-        from = p[0]
-      }
-    } : {}
+    for p in setproduct(local.gv_regions, local.gv_regions, keys(local.gv_ports)) : "${p[0]}<${p[1]}-${p[2]}" => {
+      region = p[0]
+      cidr   = local.gv_mods[p[1]].vpc_cidr
+      port   = local.gv_ports[p[2]]
+      what   = p[2]
+      from   = p[1]
+    } if local.gv_on && p[0] != p[1]
   }
 }
 
@@ -49,8 +49,8 @@ resource "aws_route53_zone_association" "global_valkey" {
 
 resource "aws_vpc_security_group_ingress_rule" "global_valkey_aps1" {
   provider          = aws.ap_south_1
-  for_each          = try(local.gv_ingress["ap-south-1"], {})
-  security_group_id = local.gv_mods["ap-south-1"].k3s_security_group_id
+  for_each          = { for k, v in local.gv_ingress : k => v if v.region == "ap-south-1" }
+  security_group_id = module.ap_south_1[0].k3s_security_group_id
   cidr_ipv4         = each.value.cidr
   from_port         = each.value.port
   to_port           = each.value.port
@@ -60,8 +60,8 @@ resource "aws_vpc_security_group_ingress_rule" "global_valkey_aps1" {
 
 resource "aws_vpc_security_group_ingress_rule" "global_valkey_euw3" {
   provider          = aws.eu_west_3
-  for_each          = try(local.gv_ingress["eu-west-3"], {})
-  security_group_id = local.gv_mods["eu-west-3"].k3s_security_group_id
+  for_each          = { for k, v in local.gv_ingress : k => v if v.region == "eu-west-3" }
+  security_group_id = module.eu_west_3[0].k3s_security_group_id
   cidr_ipv4         = each.value.cidr
   from_port         = each.value.port
   to_port           = each.value.port
@@ -71,8 +71,8 @@ resource "aws_vpc_security_group_ingress_rule" "global_valkey_euw3" {
 
 resource "aws_vpc_security_group_ingress_rule" "global_valkey_use1" {
   provider          = aws.us_east_1
-  for_each          = try(local.gv_ingress["us-east-1"], {})
-  security_group_id = local.gv_mods["us-east-1"].k3s_security_group_id
+  for_each          = { for k, v in local.gv_ingress : k => v if v.region == "us-east-1" }
+  security_group_id = module.us_east_1[0].k3s_security_group_id
   cidr_ipv4         = each.value.cidr
   from_port         = each.value.port
   to_port           = each.value.port
