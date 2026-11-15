@@ -1,11 +1,48 @@
 {{- $v := .Values.valkey }}
+{{- $g := $v.global }}
+{{- $region := required "global.region is required (root app parameter)" .Values.global.region }}
+{{- $regions := include "platform.valkeyRegions" . | fromJsonArray }}
+{{- $me := include "platform.serverHost" (dict "root" $ "region" $region) }}
+{{- $primary := include "platform.serverHost" (dict "root" $ "region" (ternary $g.primaryRegion $region $g.enabled)) }}
+{{- $sentinels := list }}
+{{- range $regions }}{{ if ne . $region }}{{ $sentinels = append $sentinels (include "platform.serverHost" (dict "root" $ "region" .)) }}{{ end }}{{ end }}
+{{- $prio := ternary (get $g.replicaPriority $region | default 100) 100 $g.enabled }}
+# Valkey: one node per region on the k3s server (hostNetwork, so the other regions
+# reach it at server.<name>.k3s.internal:{{ $v.port }} over VPC peering).
+# global.enabled: {{ $g.primaryRegion }} is the primary, the other regions replicate it,
+# and a Sentinel per region promotes a replica if the primary fails (quorum {{ $g.quorum }}).
+# Apps never talk to a node directly: they use the "valkey" Service (HAProxy, haproxy.yaml),
+# which always points at the current primary.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: valkey-config
   namespace: {{ .Release.Namespace }}
 data:
-  valkey.conf: |
+  init.sh: |
+    #!/bin/sh
+    # Writes /data/conf/valkey.conf (every start) and seeds /data/conf/sentinel.conf
+    # (first start only: Sentinel rewrites it with what it learns, e.g. after a failover).
+    set -eu
+    umask 077
+    C=/data/conf; mkdir -p "$C"
+    ME="{{ $me }}"
+    MASTER=""
+    {{- if $g.enabled }}
+    # Who is primary now? Ask the other regions' Sentinels; a node that comes back
+    # after a failover must rejoin as a replica of the new primary.
+    for s in {{ join " " $sentinels }}; do
+      m="$(timeout 3 valkey-cli -h "$s" -p {{ $v.sentinelPort }} -a "$VALKEY_PASSWORD" --no-auth-warning \
+            SENTINEL get-master-addr-by-name {{ $g.masterName }} 2>/dev/null | head -1 || true)"
+      if [ -n "$m" ]; then MASTER="$m"; echo "sentinel $s: primary is $m"; break; fi
+    done
+    {{- end }}
+    [ -n "$MASTER" ] || MASTER="{{ $primary }}"
+    cat > "$C/valkey.conf" <<EOF
+    port {{ $v.port }}
+    bind 0.0.0.0
+    protected-mode no
+    dir /data
     appendonly yes
     appendfsync everysec
     save 900 1 300 100
@@ -14,8 +51,46 @@ data:
     databases {{ $v.databases }}
     tcp-keepalive 60
     timeout 0
+    repl-backlog-size {{ $v.replBacklogSize }}
+    repl-timeout 120
+    replica-announce-ip $ME
+    replica-announce-port {{ $v.port }}
+    replica-priority {{ $prio }}
+    min-replicas-to-write {{ ternary $g.minReplicasToWrite 0 $g.enabled }}
+    min-replicas-max-lag 30
+    EOF
+    if [ "$MASTER" != "$ME" ]; then
+      echo "replicaof $MASTER {{ $v.port }}" >> "$C/valkey.conf"
+      echo "role: replica of $MASTER"
+    else
+      echo "role: primary"
+    fi
+    {{- if $g.enabled }}
+    if [ ! -s "$C/sentinel.conf" ]; then
+      cat > "$C/sentinel.conf" <<EOF
+    port {{ $v.sentinelPort }}
+    bind 0.0.0.0
     protected-mode no
     dir /data
+    sentinel resolve-hostnames yes
+    sentinel announce-hostnames yes
+    sentinel announce-ip $ME
+    sentinel announce-port {{ $v.sentinelPort }}
+    sentinel monitor {{ $g.masterName }} $MASTER {{ $v.port }} {{ $g.quorum }}
+    sentinel down-after-milliseconds {{ $g.masterName }} {{ $g.downAfterMs }}
+    sentinel failover-timeout {{ $g.masterName }} {{ $g.failoverTimeoutMs }}
+    sentinel parallel-syncs {{ $g.masterName }} 1
+    EOF
+      echo "sentinel.conf seeded (monitoring $MASTER)"
+    fi
+    # The password may have changed: always (re)write the auth lines.
+    sed -i -e '/^requirepass /d' -e '/^sentinel auth-pass /d' -e '/^sentinel sentinel-pass /d' "$C/sentinel.conf"
+    {
+      echo "requirepass $VALKEY_PASSWORD"
+      echo "sentinel auth-pass {{ $g.masterName }} $VALKEY_PASSWORD"
+      echo "sentinel sentinel-pass $VALKEY_PASSWORD"
+    } >> "$C/sentinel.conf"
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -35,10 +110,13 @@ spec:
       labels:
         app.kubernetes.io/name: valkey
       annotations:
-        checksum/config: {{ $v | toJson | sha256sum | trunc 16 }}
+        checksum/config: {{ dict "v" $v "me" $me "primary" $primary "sentinels" $sentinels | toJson | sha256sum | trunc 16 }}
     spec:
       nodeSelector:
         role: server
+      # The node's own address, so replication and Sentinel work across regions.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -48,19 +126,35 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       terminationGracePeriodSeconds: 60
-      containers:
-        - name: valkey
+      initContainers:
+        - name: config
           image: {{ $v.image }}
-          args: ["/etc/valkey/valkey.conf", "--requirepass", "$(VALKEY_PASSWORD)"]
+          command: ["sh", "/scripts/init.sh"]
           env:
             - name: VALKEY_PASSWORD
               valueFrom:
-                secretKeyRef:
-                  name: valkey-auth
-                  key: password
+                secretKeyRef: { name: valkey-auth, key: password }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: scripts, mountPath: /scripts }
+      containers:
+        - name: valkey
+          image: {{ $v.image }}
+          args: ["/data/conf/valkey.conf", "--requirepass", "$(VALKEY_PASSWORD)", "--masterauth", "$(VALKEY_PASSWORD)"]
+          env:
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: valkey-auth, key: password }
           ports:
             - name: valkey
-              containerPort: 6379
+              containerPort: {{ $v.port }}
           readinessProbe:
             tcpSocket: { port: valkey }
             periodSeconds: 5
@@ -77,9 +171,32 @@ spec:
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: data, mountPath: /data }
-            - { name: config, mountPath: /etc/valkey }
+        {{- if $g.enabled }}
+        - name: sentinel
+          image: {{ $v.image }}
+          args: ["/data/conf/sentinel.conf", "--sentinel"]
+          ports:
+            - name: sentinel
+              containerPort: {{ $v.sentinelPort }}
+          readinessProbe:
+            tcpSocket: { port: sentinel }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: sentinel }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+        {{- end }}
       volumes:
-        - name: config
+        - name: scripts
           configMap:
             name: valkey-config
   volumeClaimTemplates:
@@ -91,33 +208,3 @@ spec:
         resources:
           requests:
             storage: {{ $v.storage }}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: valkey
-  namespace: {{ .Release.Namespace }}
-spec:
-  selector:
-    app.kubernetes.io/name: valkey
-  ports:
-    - name: valkey
-      port: 6379
-      targetPort: valkey
----
-# For ECS tasks (FE/BE): any k3s node forwards this port to Valkey. The k3s
-# security group only lets ECS tasks and the ALB reach NodePorts.
-apiVersion: v1
-kind: Service
-metadata:
-  name: valkey-nodeport
-  namespace: {{ .Release.Namespace }}
-spec:
-  type: NodePort
-  selector:
-    app.kubernetes.io/name: valkey
-  ports:
-    - name: valkey
-      port: 6379
-      targetPort: valkey
-      nodePort: {{ $v.nodePort }}

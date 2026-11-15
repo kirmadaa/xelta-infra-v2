@@ -1,13 +1,15 @@
 # k8s: GitOps with Argo CD (Valkey + the k3s services)
 
 ```
-Cloudflare -> ALB (per region) -> Kong (ECS service "kong", min 2 On-Demand tasks, multi-AZ)
-                                    |- app.*   -> frontend.ecs.internal:3000   (ECS, Cloud Map)
-                                    |- api.*   -> backend.ecs.internal:5000    (ECS, Cloud Map)
-                                    `- agent.* -> server.<name>.k3s.internal:30081 -> xelta-view (k3s)
-Valkey (queue/cache, k3s server node):
-  k3s pods:  valkey.platform.svc.cluster.local:6379
-  ECS tasks: server.<name>.k3s.internal:30379  (e.g. server.xelta-prod-aps1.k3s.internal)
+Cloudflare Worker (nearest region) -> ALB (per region)
+  test.xelta.ai    -> frontend (ECS, ALB rule: edge.direct_services)
+  testapi.xelta.ai -> Kong (ECS service "kong", min 2 On-Demand tasks, multi-AZ)
+                        |- /            -> backend.ecs.internal:5000            (ECS, Cloud Map)
+                        |- /agent       -> server.<name>.k3s.internal:30081   -> xelta-view (k3s)
+                        `- /<service>   -> server.<name>.k3s.internal:<port>  -> k3s services (table below)
+Valkey (one for all regions, see "Global Valkey"):
+  k3s pods:  valkey.platform:6379               -> HAProxy -> current primary
+  ECS tasks: server.<name>.k3s.internal:30379   -> HAProxy -> current primary
 ```
 
 Kong runs on ECS next to the FE/BE, so the gateway stays up even if the k3s node goes down.
@@ -57,6 +59,36 @@ route strips its prefix: `testapi.xelta.ai/dubbing/x` reaches dubbing as `/x`.
 | xlturl-to-add | 30131 | testapi.xelta.ai/url-to-ad | 46 |
 
 `k8s/services.tsv` lists every image: source repo, prod branch, build context and platform.
+
+## Global Valkey
+
+One Valkey for every region (`valkey.global` in `charts/platform`, `global_valkey` in tfvars):
+
+```
+Mumbai  server.xelta-prod-aps1.k3s.internal:6380  primary   (all writes)
+Paris   server.xelta-prod-euw3.k3s.internal:6380  replica   (promoted first if Mumbai fails)
+N. Va.  server.xelta-prod-use1.k3s.internal:6380  replica
+        + a Sentinel on :26379 in each region (2 of 3 must agree to fail over)
+```
+
+- Each node runs on its region's k3s server with the host network, replicating over VPC peering.
+- Apps never connect to a node. They use HAProxy (`valkey.platform:6379`, NodePort 30379), which
+  checks all three nodes and forwards to the one reporting `role:master`.
+- From Paris and N. Virginia every Redis call crosses to Mumbai (about +115 / +200 ms).
+  Sessions, queues and job state are shared by all regions.
+- **Failover:** if Mumbai's node is down for 15 s, the Sentinels promote Paris (then N. Virginia).
+  HAProxy in every region follows within a few seconds; replication is asynchronous, so the last
+  writes before the failure can be lost. Mumbai rejoins as a replica when it returns.
+- **Fail back to Mumbai** once it has caught up (it has the lowest replica priority, so it wins):
+  ```sh
+  # on any k3s server (aws ssm start-session ...)
+  PW=$(k3s kubectl -n platform get secret valkey-auth -o jsonpath='{.data.password}' | base64 -d)
+  k3s kubectl -n platform exec valkey-0 -c sentinel -- valkey-cli -p 26379 -a "$PW" SENTINEL FAILOVER xelta
+  ```
+- **Status:** `... -c sentinel -- valkey-cli -p 26379 -a "$PW" SENTINEL MASTER xelta`, or
+  `... -c valkey -- valkey-cli -p 6380 -a "$PW" INFO replication`.
+- The password is shared: SSM `/xelta/<env>/valkey/password` (ap-south-1), copied to every
+  region's Secret `platform/valkey-auth` by `env-sync`.
 
 ## How deployments work
 

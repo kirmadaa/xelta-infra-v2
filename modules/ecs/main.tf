@@ -13,10 +13,12 @@ locals {
   gateway = var.edge.mode == "gateway"
 
   # Services behind the ALB: all of them (mode "alb", one listener rule each), or
-  # only the gateway (mode "gateway", the listener's default action). Everything
-  # else is reached through Cloud Map.
-  alb_services  = local.gateway ? { for k, v in var.services : k => v if k == var.edge.gateway_service } : var.services
-  rule_services = local.gateway ? {} : var.services
+  # (mode "gateway") the gateway as the listener's default action, plus the
+  # edge.direct_services with their own rules (e.g. the FE). Everything else is
+  # reached through Cloud Map.
+  direct        = { for k, v in var.services : k => v if contains(var.edge.direct_services, k) }
+  alb_services  = local.gateway ? merge({ for k, v in var.services : k => v if k == var.edge.gateway_service }, local.direct) : var.services
+  rule_services = local.gateway ? local.direct : var.services
 
   # ALB -> task ports: traffic port + a separate health-check port if set.
   alb_task_ports = toset(flatten([

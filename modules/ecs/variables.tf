@@ -100,8 +100,9 @@ variable "edge" {
   type = object({
     mode            = string
     gateway_service = string
+    direct_services = optional(list(string), []) # gateway mode: served by the ALB itself (host/path rule)
   })
-  default = { mode = "alb", gateway_service = "kong" }
+  default = { mode = "alb", gateway_service = "kong", direct_services = [] }
 
   validation {
     condition     = contains(["alb", "gateway"], var.edge.mode)

@@ -56,6 +56,12 @@ resource "aws_route53_zone" "this" {
     vpc_id = var.vpc_id
   }
   tags = var.tags
+
+  # Peered regions' VPCs are associated separately (live/peering.tf), so every
+  # region resolves server.<name>.k3s.internal of the others (global Valkey).
+  lifecycle {
+    ignore_changes = [vpc]
+  }
 }
 
 # ------------------------------------------------------------------ security group

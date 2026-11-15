@@ -105,9 +105,23 @@ variable "network" {
 }
 
 variable "vpc_peering" {
-  description = "Peer ap-south-1 (hub) with each other enabled region (e.g. for your manually-run DB)."
+  description = "Peer ap-south-1 with each other enabled region, and eu-west-3 with us-east-1 (full mesh for the 3 prod regions)."
   type = object({
     enabled = optional(bool, false)
+  })
+  default = {}
+}
+
+variable "global_valkey" {
+  description = <<-EOT
+    Network for the global Valkey (k8s/charts/platform, valkey.global): DNS between the
+    regions' k3s zones and the Valkey/Sentinel host ports open to the peer VPCs. Needs
+    vpc_peering. The ports must match valkey.port / valkey.sentinelPort in the chart.
+  EOT
+  type = object({
+    enabled       = optional(bool, false)
+    port          = optional(number, 6380)
+    sentinel_port = optional(number, 26379)
   })
   default = {}
 }
@@ -172,6 +186,9 @@ variable "ecs" {
     edge = optional(object({
       mode            = optional(string, "alb")
       gateway_service = optional(string, "kong") # key in ecs_services
+      # gateway mode: services the ALB serves itself (host_headers/path_patterns rule),
+      # bypassing the gateway, e.g. the FE. Everything else goes to the gateway.
+      direct_services = optional(list(string), [])
     }), {})
 
     # Private DNS namespace (Cloud Map) every ECS service registers in:

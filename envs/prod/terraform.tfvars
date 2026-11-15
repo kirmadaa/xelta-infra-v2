@@ -31,7 +31,9 @@ regions = {
 }
 
 network = {
-  nat_mode = "none" # none | single | per_az
+  # single: one NAT gateway per region; ECS tasks and k3s nodes run in private subnets
+  # without public IPs. per_az = one per AZ (survives an AZ outage, ~2x the NAT cost).
+  nat_mode = "single" # none | single | per_az
   flow_logs = {
     traffic_type   = "ALL"
     retention_days = 30
@@ -39,7 +41,12 @@ network = {
 }
 
 vpc_peering = {
-  enabled = true # Mumbai <-> PAR, Mumbai <-> IAD (for your manually-run DB)
+  enabled = true # full mesh: Mumbai <-> Paris <-> N. Virginia (global Valkey replication, your DBs)
+}
+
+# One Valkey for all regions (k8s/charts/platform): primary Mumbai, replicas Paris + N. Virginia.
+global_valkey = {
+  enabled = true
 }
 
 # ---------------------------------------------------------------- ECR: own repos in EVERY enabled region (no replication)
@@ -80,8 +87,9 @@ ecs = {
   acm_domains = ["test.xelta.ai", "testapi.xelta.ai"]
   https       = true
 
-  # Kong (ECS service "kong") is the single entry point: ALB -> Kong -> ECS (Cloud Map) / k3s NodePorts.
-  edge = { mode = "gateway", gateway_service = "kong" }
+  # ALB: test.xelta.ai -> FE directly (its host_headers rule); everything else -> Kong,
+  # which routes the API (testapi.xelta.ai) to ECS (Cloud Map) / k3s NodePorts.
+  edge = { mode = "gateway", gateway_service = "kong", direct_services = ["frontend"] }
 }
 
 ecs_services = {
@@ -125,7 +133,7 @@ ecs_services = {
     cpu               = 1024
     memory            = 2048
     health_check_path = "/"
-    host_headers      = ["app.example.com"] # TODO: real hostname
+    host_headers      = ["test.xelta.ai"] # ALB rule (edge.direct_services): not through Kong
     listener_priority = 200
 
     # The proven setup: first task On-Demand, rest 20% OD / 80% Spot, min 2 per region.
@@ -167,11 +175,7 @@ ecs_services = {
 
 # ---------------------------------------------------------------- Kong routes (ALB -> Kong -> upstream)
 gateway_routes = {
-  # test.xelta.ai / testapi.xelta.ai: Cloudflare Worker (cloudflare/edge-router) -> nearest ALB -> Kong.
-  frontend = {
-    hosts    = ["test.xelta.ai"]
-    upstream = "ecs:frontend"
-  }
+  # testapi.xelta.ai: Cloudflare Worker -> nearest ALB -> Kong. (test.xelta.ai goes ALB -> FE directly.)
   backend = {
     hosts    = ["testapi.xelta.ai"]
     upstream = "ecs:backend"

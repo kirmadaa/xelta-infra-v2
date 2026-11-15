@@ -66,9 +66,43 @@ jobs:
           fi
           echo "matrix=$(printf '%s\n' "$LIST" | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
 
+  # Global Valkey (k8s/charts/platform valkey.global.enabled): every region's node and
+  # proxy must share one password. It lives in SSM (ap-south-1), created here once.
+  valkey-password:
+    needs: regions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ${{ inputs.environment }}
+    outputs:
+      global: ${{ steps.p.outputs.global }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+      - id: p
+        run: |
+          set -euo pipefail
+          F="k8s/charts/platform/values-${ENVIRONMENT}.yaml"
+          G="$( { [ -f "$F" ] && yq '.valkey.global.enabled // false' "$F"; } || echo false)"
+          echo "global=$G" >> "$GITHUB_OUTPUT"
+          [ "$G" = "true" ] || { echo "global Valkey off for ${ENVIRONMENT}"; exit 0; }
+          P="/xelta/${ENVIRONMENT}/valkey/password"
+          if aws ssm get-parameter --name "$P" --query Parameter.Name --output text >/dev/null 2>&1; then
+            echo "$P exists"
+          else
+            aws ssm put-parameter --name "$P" --type SecureString --value "$(openssl rand -hex 24)" \
+              --description "global Valkey password (env-sync copies it to every region)" >/dev/null
+            echo "$P created"
+          fi
+
   sync:
     name: sync (${{ matrix.region }})
-    needs: regions
+    needs: [regions, valkey-password]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: ${{ inputs.environment }}
@@ -82,6 +116,7 @@ jobs:
     env:
       AWS_REGION: ${{ matrix.region }}
       RESTART: ${{ inputs.restart }}
+      GLOBAL_VALKEY: ${{ needs.valkey-password.outputs.global }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,6 +178,26 @@ jobs:
           PW="$(ssm "$W/pw.sh" | tr -d '\r\n')"
           [ -n "$PW" ] || { echo "::error::empty Valkey password in ${NAME}"; exit 1; }
           echo "::add-mask::$PW"
+
+          # --- global Valkey: this region must use the shared password (SSM, ap-south-1)
+          if [ "$GLOBAL_VALKEY" = "true" ]; then
+            GPW="$(aws ssm get-parameter --region ap-south-1 --name "/xelta/${ENVIRONMENT}/valkey/password" \
+                   --with-decryption --query Parameter.Value --output text)"
+            [ -n "$GPW" ] || { echo "::error::empty global Valkey password"; exit 1; }
+            echo "::add-mask::$GPW"
+            if [ "$GPW" != "$PW" ]; then
+              # shellcheck disable=SC2016
+              {
+                echo 'set -euo pipefail; umask 077'
+                echo "k3s kubectl -n platform create secret generic valkey-auth --from-literal=password='${GPW}' --dry-run=client -o yaml | k3s kubectl apply -f - >/dev/null"
+                echo 'k3s kubectl -n platform rollout restart statefulset/valkey deploy/valkey-proxy 2>/dev/null || true'
+                echo 'echo "valkey-auth set to the global password; Valkey restarted"'
+              } > "$W/gpw.sh"
+              ssm "$W/gpw.sh"
+              rm -f "$W/gpw.sh"
+              PW="$GPW"
+            fi
+          fi
 
           # --- the primary (Mumbai) bucket holds the env files every region starts from
           PRIMARY_BUCKET="xelta-${ENVIRONMENT}-aps1-env-${ACCOUNT_ID}"
