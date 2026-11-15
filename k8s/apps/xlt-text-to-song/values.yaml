@@ -1,0 +1,33 @@
+# xlt-text-to-song: matchbest-group/xlt_text_to_song @ deploy/prod. Env: Secret apps/xlt-text-to-song-env (env-sync).
+image:
+  repository: xlt-text-to-song
+
+containerPort: 3000
+redisDb: 44
+
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 1Gi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+
+probes:
+  type: tcp # no health route in this service
+  initialDelaySeconds: 20
+
+# Kong (ECS) -> server.<name>.k3s.internal:30129 (no public route yet)
+service:
+  nodePort: 30129
+
+# The image runs as root or a named user, which the kubelet can't verify as non-root.
+podSecurityContext:
+  runAsNonRoot: null
+  seccompProfile:
+    type: RuntimeDefault
+
+env:
+  HOSTNAME: 0.0.0.0 # Next.js binds to HOSTNAME

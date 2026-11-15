@@ -25,5 +25,5 @@ spec:
       {{- include "xs.podExtras" $ | nindent 6 }}
       containers:
         - name: {{ .name }}
-          {{- include "xs.container" (dict "root" $ "c" (dict "command" (required "workers[].command is required" .command) "args" .args "resources" (.resources | default $.Values.resources))) | nindent 10 }}
+          {{- include "xs.container" (dict "root" $ "c" (dict "command" (required "workers[].command is required" .command) "args" .args "resources" (.resources | default $.Values.resources) "env" .env)) | nindent 10 }}
 {{- end }}

@@ -1,0 +1,37 @@
+# Source of every image build-image makes (repo = matchbest-group/<repo>).
+# name = ECR repository = k8s app (k8s/apps/<name>). platform: arm64 = k3s (Graviton), amd64 = ECS Fargate.
+# name	repo	prod_ref	context	dockerfile	platform
+app-xelta-frontend	app-xelta-frontend	deploy/prod	.	Dockerfile	amd64
+app-xelta	app-xelta	deploy/prod	.	Dockerfile	amd64
+xelta-view	xelta-view	deploy/prod-agent	.	Dockerfile	arm64
+ai-avatar	AI-Avatar	deploy/prod	.	Dockerfile	arm64
+graffiti-generation	Graffiti-Generation	deploy/prod	.	Dockerfile	arm64
+reel-app	Reel_App	deploy/prod	.	Dockerfile	arm64
+virtualtryonsbackend	VirtualTryOnsBackend	deploy/prod	.	Dockerfile	arm64
+xelta-ugc	Xelta_UGC	deploy/prod	.	Dockerfile	arm64
+advanced-ai-avatar	advanced-ai-avatar	deploy/prod	.	Dockerfile	arm64
+ai-video-stitcher	ai-video-stitcher	deploy/prod	backend	Dockerfile	arm64
+ai-voice-cover	ai-voice-cover	deploy/prod	.	Dockerfile	arm64
+comic-flow	comic-flow	deploy/prod-comic	.	Dockerfile	arm64
+dubbing	dubbing	deploy/prod	.	Dockerfile	arm64
+homedesign	homedesign	deploy/prod	design_ai	Dockerfile	arm64
+linkedin-scraping	linkedin-scraping	deploy/prod	.	Dockerfile	arm64
+mix-board	mix-board	deploy/prod	backend	Dockerfile	arm64
+payment-xlt	payment-xlt	deploy/prod	.	dockerfile	arm64
+photo-lab	photo_lab	deploy/prod	.	Dockerfile	arm64
+website-generator	website-generator	deploy/prod	.	Dockerfile	arm64
+worker-payment	worker-payment	deploy/prod	.	dockerfile	arm64
+xelta-what-next	xelta-what-next	deploy/prod	.	Dockerfile	arm64
+xelta-food-partition	xelta_food_partition	deploy/prod	.	Dockerfile	arm64
+xelta-giant	xelta_giant	deploy/prod	.	Dockerfile	arm64
+xlt-academy	xlt-academy	deploy/staging	.	Dockerfile	arm64
+xlt-face-swapper	xlt-face-swapper	deploy/prod	.	Dockerfile	arm64
+xlt-outfit-switch	xlt_Outfit_Switch	deploy/prod	.	Dockerfile	arm64
+xlt-ai-influencer	xlt_ai_influencer	deploy/prod	.	Dockerfile	arm64
+xlt-anime-video	xlt_anime_video	deploy/prod	.	Dockerfile	arm64
+xlt-audio-enhancer	xlt_audio_enhancer	deploy/prod	.	Dockerfile	arm64
+xlt-cinematic-studio	xlt_cinematic_studio	deploy/prod	.	Dockerfile	arm64
+xlt-microdrama-editable	xlt_microdrama-editable	deploy/prod2.0	.	Dockerfile	arm64
+xlt-text-to-song	xlt_text_to_song	deploy/prod	.	Dockerfile	arm64
+xlt-virality-predictor	xlt_virality_predictor	deploy/staging	.	Dockerfile	arm64
+xlturl-to-add	xlturl-to-add	deploy/prod	.	Dockerfile	arm64

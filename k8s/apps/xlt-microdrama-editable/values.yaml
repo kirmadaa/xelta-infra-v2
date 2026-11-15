@@ -1,0 +1,24 @@
+# xlt-microdrama-editable: matchbest-group/xlt_microdrama-editable @ deploy/prod2.0. Env: Secret apps/xlt-microdrama-editable-env (env-sync).
+image:
+  repository: xlt-microdrama-editable
+
+containerPort: 8010
+redisDb: 43
+
+resources:
+  requests: { cpu: 500m, memory: 1Gi }
+  limits: { memory: 3Gi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+
+probes:
+  path: /health
+  initialDelaySeconds: 30
+
+# Kong (ECS) -> server.<name>.k3s.internal:30128 (gateway_routes "xlt-microdrama-editable": testapi.xelta.ai/microdrama)
+service:
+  nodePort: 30128

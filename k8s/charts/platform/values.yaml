@@ -7,3 +7,4 @@ valkey:
   memoryLimit: 4Gi
   storage: 20Gi
   nodePort: 30379 # for ECS tasks: server.<name>.k3s.internal:30379
+  databases: 64   # one DB per app (redisDb in k8s/apps/<app>/values.yaml); BE 0, notifications 7

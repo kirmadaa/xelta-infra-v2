@@ -40,7 +40,7 @@ envFrom:
 env:
   - name: SERVICE_NAME
     value: {{ include "xs.name" $root | quote }}
-  {{- range $k, $v := $root.Values.env }}
+  {{- range $k, $v := (merge (dict) ($c.env | default dict) $root.Values.env) }}
   - name: {{ $k }}
     value: {{ $v | toString | quote }}
   {{- end }}
@@ -81,4 +81,13 @@ volumes:
           path: {{ $f.key }}
   {{- end }}
 {{- end }}
+{{- end -}}
+
+{{/* Probe handler: HTTP GET probes.path, or a TCP check when probes.type = tcp (no health route). */}}
+{{- define "xs.probe" -}}
+{{- if eq (.Values.probes.type | default "http") "tcp" -}}
+tcpSocket: { port: http }
+{{- else -}}
+httpGet: { path: {{ .Values.probes.path }}, port: http }
+{{- end -}}
 {{- end -}}

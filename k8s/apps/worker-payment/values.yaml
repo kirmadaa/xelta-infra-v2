@@ -1,0 +1,21 @@
+# worker-payment: matchbest-group/worker-payment @ deploy/prod. Env: Secret apps/worker-payment-env (env-sync).
+image:
+  repository: worker-payment
+
+containerPort: null
+redisDb: 32
+
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 1Gi }
+
+# The image runs as root or a named user, which the kubelet can't verify as non-root.
+podSecurityContext:
+  runAsNonRoot: null
+  seccompProfile:
+    type: RuntimeDefault
+
+# Queue worker only (BullMQ on the PMT queue): no HTTP port, no Service, no probes.
+autoscaling:
+  enabled: false
+replicas: 1

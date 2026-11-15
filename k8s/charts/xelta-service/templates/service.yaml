@@ -1,3 +1,4 @@
+{{- if and .Values.service.enabled .Values.containerPort }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -21,3 +22,13 @@ spec:
       {{- if or (lt (int .) 30000) (gt (int .) 32767) }}{{ fail "service.nodePort must be in 30000-32767" }}{{ end }}
       nodePort: {{ . }}
       {{- end }}
+    {{- range .Values.extraPorts }}
+    - name: {{ .name }}
+      port: {{ .containerPort }}
+      targetPort: {{ .name }}
+      {{- with .nodePort }}
+      {{- if or (lt (int .) 30000) (gt (int .) 32767) }}{{ fail "extraPorts[].nodePort must be in 30000-32767" }}{{ end }}
+      nodePort: {{ . }}
+      {{- end }}
+    {{- end }}
+{{- end }}

@@ -1,0 +1,24 @@
+# linkedin-scraping: matchbest-group/linkedin-scraping @ deploy/prod. Env: Secret apps/linkedin-scraping-env (env-sync).
+image:
+  repository: linkedin-scraping
+
+containerPort: 8000
+redisDb: 27
+
+resources:
+  requests: { cpu: 500m, memory: 1Gi }
+  limits: { memory: 3Gi }
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+
+probes:
+  path: /health
+  initialDelaySeconds: 30
+
+# Kong (ECS) -> server.<name>.k3s.internal:30112 (gateway_routes "linkedin-scraping": testapi.xelta.ai/linkedin)
+service:
+  nodePort: 30112

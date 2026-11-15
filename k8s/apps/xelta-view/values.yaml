@@ -4,11 +4,9 @@ image:
 
 containerPort: 8000
 
-# Created by you in each region (namespace "apps"), from the service's prod .env:
-#   kubectl -n apps create secret generic xelta-view-env --from-env-file=.env.prod
-# Inside k3s, point the queue at the regional Valkey:
-#   REDIS_URL=redis://default:<valkey password>@valkey.platform.svc.cluster.local:6379/0
+# Secret apps/xelta-view-env, written by env-sync (k8s/README.md "Secrets").
 envFromSecret: xelta-view-env
+redisDb: 0 # shared with the BE
 
 # Optional GCP service-account file (compose mounted ./xelta-gcp.json):
 #   kubectl -n apps create secret generic xelta-view-gcp --from-file=xelta-gcp.json

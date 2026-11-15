@@ -26,7 +26,7 @@ Per region (Mumbai `ap-south-1`, Paris `eu-west-3`, N. Virginia `us-east-1`; Fra
 ```
 .github/workflows/  terraform-ci (PR checks + plans), terraform-deploy (apply), bootstrap-state,
                     build-image (service image -> every region's ECR), argocd-bootstrap, env-sync, ops-status
-scripts/            bootstrap-state.sh: S3 state bucket (once per AWS account)
+scripts/            bootstrap-state.sh (S3 state bucket); env-merge.py / env-strip.py (used by env-sync)
 k8s/                GitOps (Argo CD): Helm charts, per-app values, Argo CD root app (see k8s/README.md)
 live/               the root module (one copy for all envs)
 envs/<env>/         backend.hcl + terraform.tfvars  (dev | prep | prod)

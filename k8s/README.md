@@ -15,12 +15,48 @@ Its routes are `gateway_routes` in `envs/<env>/terraform.tfvars`. Terraform rend
 into Kong's DB-less config for each region, so a route change is a PR plus `terraform-deploy`.
 A k3s service is exposed to Kong with a fixed NodePort (`service.nodePort` in its values).
 
-**NodePort allocations** (keep unique per cluster):
+**Allocations** (keep unique per cluster). NodePort: Kong reaches the service at
+`server.<name>.k3s.internal:<port>`. Valkey DB: the app's `REDIS_URL` / `REDIS_DB` / `CELERY_*`
+(`redisDb` in its values; DB 0 = BE + xelta-view, 7 = shared notification queue). The public
+route strips its prefix: `testapi.xelta.ai/dubbing/x` reaches dubbing as `/x`.
 
-| Port | Service |
-|---|---|
-| 30081 | xelta-view |
-| 30379 | Valkey (for ECS tasks) |
+| Service | NodePort | Public route | Valkey DB |
+|---|---|---|---|
+| Valkey (for ECS tasks) | 30379 | - | - |
+| advanced-ai-avatar | 30106 | testapi.xelta.ai/advanced-avatar | 21 |
+| ai-avatar | 30101 | testapi.xelta.ai/ai-avatar | 16 |
+| ai-video-stitcher | 30107 | testapi.xelta.ai/video-stitcher | 22 |
+| ai-voice-cover | 30108 | testapi.xelta.ai/voice-cover | 23 |
+| comic-flow | 30109 | testapi.xelta.ai/comic | 24 |
+| dubbing | 30110 | testapi.xelta.ai/dubbing | 25 |
+| graffiti-generation | 30102 | testapi.xelta.ai/graffiti | 17 |
+| homedesign | 30111 | testapi.xelta.ai/homedesign | 26 |
+| linkedin-scraping | 30112 | testapi.xelta.ai/linkedin | 27 |
+| mix-board | 30113 | testapi.xelta.ai/mix-board | 28 |
+| payment-xlt | 30114 (+ gRPC 30115) | testapi.xelta.ai/payment | 29 |
+| photo-lab | 30116 | testapi.xelta.ai/photo-lab | 30 |
+| reel-app | 30103 | testapi.xelta.ai/reel | 18 |
+| virtualtryonsbackend | 30104 | testapi.xelta.ai/vto | 19 |
+| website-generator | 30117 | testapi.xelta.ai/website-generator | 31 |
+| worker-payment | - | - | 32 |
+| xelta-food-partition | 30119 | testapi.xelta.ai/food | 34 |
+| xelta-giant | 30120 | testapi.xelta.ai/giant | 35 |
+| xelta-ugc | 30105 | testapi.xelta.ai/ugc | 20 |
+| xelta-view | 30081 | testapi.xelta.ai/agent | 0 |
+| xelta-what-next | 30118 | testapi.xelta.ai/what-next | 33 |
+| xlt-academy | 30121 | - | 36 |
+| xlt-ai-influencer | 30124 | testapi.xelta.ai/ai-influencer | 39 |
+| xlt-anime-video | 30125 | testapi.xelta.ai/anime | 40 |
+| xlt-audio-enhancer | 30126 | testapi.xelta.ai/audio-enhancer | 41 |
+| xlt-cinematic-studio | 30127 | testapi.xelta.ai/cinematic | 42 |
+| xlt-face-swapper | 30122 | testapi.xelta.ai/face-swap | 37 |
+| xlt-microdrama-editable | 30128 | testapi.xelta.ai/microdrama | 43 |
+| xlt-outfit-switch | 30123 | testapi.xelta.ai/outfit | 38 |
+| xlt-text-to-song | 30129 | - | 44 |
+| xlt-virality-predictor | 30130 | testapi.xelta.ai/virality | 45 |
+| xlturl-to-add | 30131 | testapi.xelta.ai/url-to-ad | 46 |
+
+`k8s/services.tsv` lists every image: source repo, prod branch, build context and platform.
 
 ## How deployments work
 
@@ -46,8 +82,9 @@ k8s/argocd/root           (Helm) app of apps, per env + region
 | `argocd/bootstrap/argocd-values.yaml` | Argo CD's own Helm values (chart pinned in the bootstrap workflow) |
 
 ### Releasing a k3s service
-1. Actions → `build-image` → service + ref (branch or commit). The image is pushed to every
-   region's ECR, tagged with the 12-char commit; the run summary shows the tag.
+1. Actions → `build-image` → service (or `all-k3s`), ref empty = its prod branch from
+   `k8s/services.tsv`. The image is pushed to every region's ECR, tagged with the 12-char
+   commit; the run summary shows the tag.
 2. PR: set `image.tag` in `k8s/apps/<app>/values-<env>.yaml`. Merge, and every region's
    Argo CD rolls it out (within about 2 minutes).
 
@@ -77,25 +114,30 @@ aws ssm start-session --region <region> --target "$IID" \
 
 ## Secrets / runtime config
 
-Values never go through git or Terraform. **Actions → `env-sync`** (environment, region)
-writes every region's config and restarts the services:
+Values never go through git or Terraform. The **Mumbai env bucket** holds every app's env,
+and **Actions → `env-sync`** (environment, region = all) writes each region's copy and
+restarts the services:
 
-| Service | Where it lands | App values from (GitHub environment secret) |
+| Service | Edit (Mumbai) | Each region gets |
 |---|---|---|
-| frontend | `s3://<name>-env-<account>/frontend.env` (ECS env file) | `FRONTEND_ENV` |
-| backend | `s3://<name>-env-<account>/backend.env` | `BACKEND_ENV` |
-| xelta-view | Secret `apps/xelta-view-env` | `XELTA_VIEW_ENV` |
+| frontend | `s3://xelta-<env>-aps1-env-<account>/frontend.env` (or GitHub secret `FRONTEND_ENV`) | `s3://<name>-env-<account>/frontend.env` |
+| backend | `s3://xelta-<env>-aps1-env-<account>/backend.env` (or GitHub secret `BACKEND_ENV`) | `s3://<name>-env-<account>/backend.env` |
+| k3s app | `s3://xelta-<env>-aps1-env-<account>/apps/<app>.env` | Secret `apps/<app>-env` |
 
-Each secret is optional and holds the app's whole `.env` (multi-line `KEY=VALUE`).
-Settings → Environments → `<env>` → add or update the secret, then re-run `env-sync`.
+```sh
+aws s3 cp .env s3://xelta-prod-aps1-env-<account>/apps/dubbing.env --sse AES256 --region ap-south-1
+```
 
-`env-sync` adds the infra-owned values itself, per region:
-- **Valkey:** `REDIS_URL`, `NOTIF_REDIS_*` (the BE via `server.<name>.k3s.internal:30379`,
-  xelta-view via `valkey.platform:6379`; both use notification DB 7, so they share
-  `notification-queue`). These always override the secret.
-- **`PMT_REDIS_*`** points at Valkey unless `BACKEND_ENV` sets it (payment queue).
+`env-sync` keeps the app's values and sets the region-specific ones itself:
+- **Valkey:** BE `REDIS_URL` / `NOTIF_REDIS_*` via `server.<name>.k3s.internal:30379`; k3s apps
+  `REDIS_URL`, `REDIS_HOST`/`REDIS_IP`/`REDIS_PORT`/`REDIS_PASSWORD`/`REDIS_DB`, `CELERY_*`
+  (their own DB) and `NOTIF_REDIS_*` (DB 7) via `valkey.platform:6379`. These always win.
+- **`PMT_REDIS_*`** (payment queue) points at Valkey unless the BE env sets a different host;
+  payment-xlt and worker-payment get the same queue.
+- **`PAYMENT_SERVICE_ADDR`** = payment-xlt's gRPC (BE: `server.<name>.k3s.internal:30115`,
+  k3s apps: `payment-xlt.apps:50051`).
 - **`PROXY_SHARED_KEY`** (FE ↔ BE) and **`RATE_LIMIT_IP_SECRET`** are generated once per region
-  and kept on re-runs, unless the secrets set them.
+  and kept on re-runs.
 
 The Valkey password is generated by `argocd-bootstrap` and stays in the cluster:
 
@@ -108,9 +150,9 @@ Optional GCP key file for xelta-view (not handled by `env-sync`):
 
 ## Adding a service
 
-1. Add its ECR repo to `ecr.repositories` in the env's tfvars (apply).
-2. Add it to the `service` choices in `.github/workflows/build-image.yml` (arm64 for k3s), build it.
-3. Create its Secret `<name>-env` in each region (or extend `env-sync`).
-4. Add `apps/<name>/values.yaml` (port, health path, resources, `service.nodePort` if Kong
-   routes to it) and `apps/<name>/values-<env>.yaml` (`image.tag`). Argo CD deploys it on merge.
-5. If public: a `gateway_routes` entry (`upstream = "k3s:<nodePort>"`) in the env's tfvars, then apply.
+1. A line in `k8s/services.tsv`, the name in `build-image`'s service list, and in
+   `ecr.repositories` in the env's tfvars (apply). Build it.
+2. `apps/<name>/values.yaml` (port, health path, resources, `redisDb`, `service.nodePort` if
+   Kong routes to it) and `apps/<name>/values-<env>.yaml` (`image.tag`). Argo CD deploys it on merge.
+3. Its env: `s3://xelta-<env>-aps1-env-<account>/apps/<name>.env`, then `env-sync`.
+4. If public: a `gateway_routes` entry (`upstream = "k3s:<nodePort>"`) in the env's tfvars, then apply.
