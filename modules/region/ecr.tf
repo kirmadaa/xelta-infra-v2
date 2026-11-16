@@ -6,7 +6,7 @@ resource "aws_ecr_repository" "this" {
   for_each             = var.ecr.enabled ? toset(var.ecr.repositories) : toset([])
   name                 = "${var.ecr.repository_prefix}${each.value}"
   image_tag_mutability = "IMMUTABLE" # deploy by unique tags only
-  force_delete         = false
+  force_delete         = true        # teardown: delete repos with their images
 
   image_scanning_configuration {
     scan_on_push = true

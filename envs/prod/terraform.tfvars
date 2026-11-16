@@ -76,7 +76,7 @@ ecr = {
 ecs = {
   container_insights      = true
   log_retention_days      = 30
-  alb_deletion_protection = true
+  alb_deletion_protection = false # teardown
   alb_idle_timeout        = 120
 
   # Only Cloudflare reaches the ALBs (https://www.cloudflare.com/ips-v4, checked 2026-11-14).
