@@ -128,10 +128,11 @@ resource "aws_iam_role_policy" "execution_env_files" {
 # One private bucket per region. Upload <service>.env (KEY=VALUE lines); tasks
 # of services with env_file = true load it at start. Values never touch Terraform.
 module "env_bucket" {
-  source = "../private-bucket"
-  count  = length(local.env_file_services) > 0 ? 1 : 0
-  name   = local.env_bucket_name
-  tags   = var.tags
+  source        = "../private-bucket"
+  count         = length(local.env_file_services) > 0 ? 1 : 0
+  name          = local.env_bucket_name
+  force_destroy = true # teardown: delete the bucket with its env files
+  tags          = var.tags
 }
 
 resource "aws_iam_role" "task" {
