@@ -110,10 +110,11 @@ data "aws_iam_policy_document" "attach" {
     actions   = ["ec2:AttachVolume"]
     resources = ["arn:${local.partition}:ec2:${var.region}:${local.account_id}:instance/*"]
 
+    # A tag of its own: the shared Component tag can be overridden by callers.
     condition {
       test     = "StringEquals"
-      variable = "aws:ResourceTag/Component"
-      values   = [var.component]
+      variable = "aws:ResourceTag/NodeGroup"
+      values   = [local.name]
     }
   }
 
@@ -215,7 +216,7 @@ resource "aws_launch_template" "this" {
 
   tag_specifications {
     resource_type = "instance"
-    tags          = merge(local.base_tags, { Name = local.name })
+    tags          = merge(local.base_tags, { Name = local.name, NodeGroup = local.name })
   }
 
   tag_specifications {
@@ -270,7 +271,7 @@ resource "aws_autoscaling_group" "this" {
   ]
 
   dynamic "tag" {
-    for_each = merge(local.base_tags, { Name = local.name })
+    for_each = merge(local.base_tags, { Name = local.name, NodeGroup = local.name })
     content {
       key                 = tag.key
       value               = tag.value
