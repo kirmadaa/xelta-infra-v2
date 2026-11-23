@@ -27,8 +27,6 @@ module "network" {
 | `private_app_newbits` | Number of additional bits to extend the VPC CIDR prefix for private-app subnets (/22 when VPC is /16 → newbits=6). | `number` | `6` |
 | `private_k8s_newbits` | Number of additional bits to extend the VPC CIDR prefix for private-k8s subnets (/22 when VPC is /16 → newbits=6). | `number` | `6` |
 | `private_data_newbits` | Number of additional bits to extend the VPC CIDR prefix for private-data subnets (/24 when VPC is /16 → newbits=8). | `number` | `8` |
-| `k3s_pod_cidr` | CIDR block reserved for k3s pod networking (must not overlap with any VPC subnet). | `string` | **required** |
-| `k3s_service_cidr` | CIDR block reserved for k3s service networking (must not overlap with any VPC subnet). | `string` | **required** |
 | `enable_flow_logs` | Whether to enable VPC Flow Logs to S3. | `bool` | `true` |
 | `flow_logs_retention_days` | Number of days after which flow-log objects in S3 are deleted by lifecycle rule. | `number` | `30` |
 | `kms_key_arn` | KMS key ARN used to server-side encrypt the VPC flow-logs S3 bucket. | `string` | **required** |

@@ -10,9 +10,8 @@ locals {
   region       = "ap-south-1"
   region_short = "aps1"
 
-  vpc_cidr         = "10.40.0.0/16"
-  k3s_pod_cidr     = "10.140.0.0/16"
-  k3s_service_cidr = "10.240.0.0/16"
+  vpc_cidr     = "10.40.0.0/16"
+  k3s_pod_cidr = "10.140.0.0/16"
 
   # CIDRs of the other regions' VPCs, used for cross-region rules (security
   # groups cannot reference each other over inter-region peering).
@@ -52,9 +51,6 @@ module "network" {
   region_short = local.region_short
 
   vpc_cidr         = local.vpc_cidr
-  k3s_pod_cidr     = local.k3s_pod_cidr
-  k3s_service_cidr = local.k3s_service_cidr
-
   enable_flow_logs = true
   kms_key_arn      = module.kms.logs_key_arn
 

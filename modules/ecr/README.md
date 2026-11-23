@@ -19,7 +19,6 @@ module "ecr" {
 | --- | --- | --- | --- |
 | `org` | Organisation short-name (e.g. xelta). | `string` | **required** |
 | `env` | Deployment environment (e.g. prod, staging). | `string` | **required** |
-| `source_region` | AWS region that owns the ECR registries. All repositories are created here. | `string` | `"us-east-2"` |
 | `destination_regions` | Regions to which ECR replication rules push images. Must be exactly ap-south-1 and eu-north-1 (they map to the aps1 and eun1 provider aliases). | `list(string)` | `["ap-south-1", "eu-north-1"]` |
 | `destination_kms_key_arns` | Regional KMS key ARN per destination region, used by the repository creation templates. | `map(string)` | **required** |
 | `pull_through_cache_rules` | Pull-through cache rules keyed by name; repositories appear as mirror/<name>/... in every region. | `map(object({ upstream_registry_url = string }))` | `{ ecr-public = { upstream_registry_url = "public.ecr.aws" } ` |

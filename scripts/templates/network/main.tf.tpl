@@ -12,7 +12,6 @@ locals {
 
   vpc_cidr         = "@@VPC_CIDR@@"
   k3s_pod_cidr     = "@@POD_CIDR@@"
-  k3s_service_cidr = "@@SVC_CIDR@@"
 
   # CIDRs of the other regions' VPCs, used for cross-region rules (security
   # groups cannot reference each other over inter-region peering).
@@ -52,9 +51,6 @@ module "network" {
   region_short = local.region_short
 
   vpc_cidr         = local.vpc_cidr
-  k3s_pod_cidr     = local.k3s_pod_cidr
-  k3s_service_cidr = local.k3s_service_cidr
-
   enable_flow_logs = true
   kms_key_arn      = module.kms.logs_key_arn
 

@@ -13,12 +13,6 @@ variable "env" {
   description = "Deployment environment (e.g. prod, staging)."
 }
 
-variable "source_region" {
-  type        = string
-  description = "AWS region that owns the ECR registries. All repositories are created here."
-  default     = "us-east-2"
-}
-
 variable "destination_regions" {
   type        = list(string)
   description = "Regions to which ECR replication rules push images. Must be exactly ap-south-1 and eu-north-1 (they map to the aps1 and eun1 provider aliases)."

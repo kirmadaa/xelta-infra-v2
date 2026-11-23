@@ -58,16 +58,6 @@ variable "private_data_newbits" {
   default     = 8
 }
 
-variable "k3s_pod_cidr" {
-  description = "CIDR block reserved for k3s pod networking (must not overlap with any VPC subnet)."
-  type        = string
-}
-
-variable "k3s_service_cidr" {
-  description = "CIDR block reserved for k3s service networking (must not overlap with any VPC subnet)."
-  type        = string
-}
-
 variable "enable_flow_logs" {
   description = "Whether to enable VPC Flow Logs to S3."
   type        = bool
