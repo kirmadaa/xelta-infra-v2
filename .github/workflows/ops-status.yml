@@ -79,6 +79,21 @@ jobs:
           aws ssm describe-instance-information --region "$REGION" \
             --filters "Key=InstanceIds,Values=$id" --query 'InstanceInformationList[].[PingStatus,PlatformName]' --output json
 
+      - name: k3s service log from the server (via SSM)
+        run: |
+          id=$(aws autoscaling describe-auto-scaling-groups --region "$REGION" \
+            --query "AutoScalingGroups[?ends_with(AutoScalingGroupName, '-k3s-server') && starts_with(AutoScalingGroupName, 'xelta-${ENV}-')].Instances[].InstanceId" --output text)
+          [ -n "$id" ] || exit 0
+          cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
+            --parameters 'commands=["systemctl is-active k3s || true","journalctl -u k3s --no-pager -n 60 | cut -c1-300","echo ---; kubectl get nodes 2>&1 | head","echo ---; ip -4 -o addr show | cut -c1-120"]' \
+            --query Command.CommandId --output text)
+          for i in $(seq 1 20); do
+            st=$(aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query Status --output text 2>/dev/null || echo Pending)
+            case "$st" in Success|Failed|Cancelled|TimedOut) break ;; esac
+            sleep 3
+          done
+          aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text
+
       - name: ECS services
         run: |
           for c in $(aws ecs list-clusters --region "$REGION" --query 'clusterArns[]' --output text); do
