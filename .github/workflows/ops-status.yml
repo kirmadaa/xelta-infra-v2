@@ -47,8 +47,8 @@ jobs:
           aws autoscaling terminate-instance-in-auto-scaling-group --region "$REGION" --instance-id "$id" --no-should-decrement-desired-capacity
           echo "waiting for the replacement"
           for i in $(seq 1 60); do
-            new=$(aws autoscaling describe-auto-scaling-groups --region "$REGION" \
-              --query "AutoScalingGroups[?ends_with(AutoScalingGroupName, '-k3s-server') && starts_with(AutoScalingGroupName, 'xelta-${ENV}-')].Instances[?LifecycleState=='InService'].InstanceId" --output text)
+            new=$(aws autoscaling describe-auto-scaling-groups --region "$REGION" --output json \
+              | jq -r --arg env "$ENV" '.AutoScalingGroups[] | select((.AutoScalingGroupName|endswith("-k3s-server")) and (.AutoScalingGroupName|startswith("xelta-"+$env+"-"))) | .Instances[] | select(.LifecycleState=="InService") | .InstanceId')
             [ -n "$new" ] && [ "$new" != "$id" ] && break
             sleep 10
           done
