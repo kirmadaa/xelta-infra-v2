@@ -5,7 +5,6 @@
 # -----------------------------------------------------------------------------
 
 data "aws_caller_identity" "current" {}
-data "aws_partition" "current" {}
 
 locals {
   name_prefix = "${var.org}-${var.env}-${var.region_short}"

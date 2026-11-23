@@ -134,6 +134,14 @@ resource "aws_s3_bucket" "oidc" {
   tags = merge(local.base_tags, { Name = var.oidc_bucket_name })
 }
 
+resource "aws_s3_bucket_versioning" "oidc" {
+  bucket = aws_s3_bucket.oidc.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
 resource "aws_s3_bucket_public_access_block" "oidc" {
   bucket = aws_s3_bucket.oidc.id
 
@@ -371,7 +379,7 @@ module "node" {
     snapshot_retention          = var.etcd_snapshot_retention
     cluster_name                = var.cluster_name
     k3s_version                 = var.k3s_version
-    ecr_credential_provider_url = coalesce(var.ecr_credential_provider_url, "")
+    ecr_credential_provider_url = var.ecr_credential_provider_url == null ? "" : var.ecr_credential_provider_url
   })
 
   tags = local.base_tags

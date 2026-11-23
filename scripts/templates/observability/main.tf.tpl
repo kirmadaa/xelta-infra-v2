@@ -11,7 +11,6 @@ locals {
   env          = "@@ENV@@"
   region       = "@@REGION@@"
   region_short = "@@SHORT@@"
-  name_prefix  = "${local.org}-${local.env}-${local.region_short}"
   ssm          = "/platform/tf/${local.env}/${local.region}"
   account      = data.aws_caller_identity.current.account_id
 

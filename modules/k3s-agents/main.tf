@@ -146,7 +146,7 @@ resource "aws_launch_template" "agent" {
     server_ip                   = var.server_private_ip
     join_token_secret_arn       = var.join_token_secret_arn
     k3s_version                 = var.k3s_version
-    ecr_credential_provider_url = coalesce(var.ecr_credential_provider_url, "")
+    ecr_credential_provider_url = var.ecr_credential_provider_url == null ? "" : var.ecr_credential_provider_url
   }))
 
   tag_specifications {

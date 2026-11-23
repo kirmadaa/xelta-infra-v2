@@ -28,12 +28,11 @@ locals {
   permissions_boundary_arn = "arn:aws:iam::${local.account}:policy/${local.org}-prod-global-permission-boundary"
 
   # Environment sizing
-  deletion_protection = false
-  min_tasks           = 1
-  desired_tasks       = 1
-  max_tasks           = 2
-  capacity_strategy   = [{ capacity_provider = "FARGATE_SPOT", base = 0, weight = 1 }]
-  namespace_name      = "ecs.prep.ap-south-1.platform.internal"
+  min_tasks         = 1
+  desired_tasks     = 1
+  max_tasks         = 2
+  capacity_strategy = [{ capacity_provider = "FARGATE_SPOT", base = 0, weight = 1 }]
+  namespace_name    = "ecs.prep.ap-south-1.platform.internal"
 
   config_fetcher_image = "${local.account}.dkr.ecr.${local.region}.amazonaws.com/mirror/ecr-public/aws-cli/aws-cli:${var.aws_cli_tag}"
 
@@ -75,7 +74,6 @@ locals {
   private_app_subnet_ids = split(",", nonsensitive(data.aws_ssm_parameter.network["network/private_app_subnet_ids"].value))
   kms_data_arn           = nonsensitive(data.aws_ssm_parameter.network["kms/data"].value)
   kms_logs_arn           = nonsensitive(data.aws_ssm_parameter.network["kms/logs"].value)
-  sg_alb                 = nonsensitive(data.aws_ssm_parameter.network["security-groups/alb"].value)
   sg_frontend            = nonsensitive(data.aws_ssm_parameter.network["security-groups/ecs_frontend"].value)
   sg_kong                = nonsensitive(data.aws_ssm_parameter.network["security-groups/ecs_kong"].value)
   sg_backend             = nonsensitive(data.aws_ssm_parameter.network["security-groups/ecs_backend"].value)

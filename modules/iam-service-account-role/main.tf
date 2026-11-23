@@ -4,8 +4,6 @@
 # cluster's self-hosted OIDC issuer (PRD s9 "Security hardening").
 # -----------------------------------------------------------------------------
 
-data "aws_caller_identity" "current" {}
-
 locals {
   name_prefix  = "${var.org}-${var.env}-${var.region_short}"
   issuer_host  = replace(var.oidc_issuer_url, "https://", "")

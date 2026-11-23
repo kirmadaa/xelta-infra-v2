@@ -33,7 +33,9 @@ locals {
   permissions_boundary_arn = "arn:aws:iam::${local.account}:policy/${local.org}-@@IAM_ENV@@-global-permission-boundary"
 
   # Environment sizing
+  # @@IF own_alb
   deletion_protection = @@DELETION_PROTECTION@@
+  # @@END
   min_tasks           = @@MIN_TASKS@@
   desired_tasks       = @@DESIRED_TASKS@@
   max_tasks           = @@MAX_TASKS@@
@@ -86,7 +88,9 @@ locals {
   private_app_subnet_ids = split(",", nonsensitive(data.aws_ssm_parameter.network["network/private_app_subnet_ids"].value))
   kms_data_arn           = nonsensitive(data.aws_ssm_parameter.network["kms/data"].value)
   kms_logs_arn           = nonsensitive(data.aws_ssm_parameter.network["kms/logs"].value)
+  # @@IF own_alb
   sg_alb                 = nonsensitive(data.aws_ssm_parameter.network["security-groups/alb"].value)
+  # @@END
   sg_frontend            = nonsensitive(data.aws_ssm_parameter.network["security-groups/ecs_frontend"].value)
   sg_kong                = nonsensitive(data.aws_ssm_parameter.network["security-groups/ecs_kong"].value)
   sg_backend             = nonsensitive(data.aws_ssm_parameter.network["security-groups/ecs_backend"].value)

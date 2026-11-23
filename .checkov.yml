@@ -32,3 +32,65 @@ skip-check:
   - CKV2_AWS_47
   # Public IP on the NAT gateway EIP is by design.
   - CKV_AWS_130
+
+  # --- Findings reviewed and accepted (each is a false positive or a stated decision) ---
+  # SSM parameters carry ARNs, IDs and subnet lists between layers, never secrets
+  # (secrets live in Secrets Manager under the secrets CMK). SecureString adds cost
+  # and a KMS dependency on every layer read for no confidentiality gain.
+  - CKV2_AWS_34
+  # App log retention is 14 days for ECS tasks (PRD s16); 90 days where audit logs
+  # are written. One year everywhere would multiply the CloudWatch bill.
+  - CKV_AWS_338
+  # TLS ends at the ALB (listener is HTTPS on 443). The hop from the ALB to the
+  # Fargate tasks is plain HTTP inside private subnets, with security groups that
+  # admit only the ALB. Re-encrypting it is an accepted gap; revisit if a standard
+  # requires end-to-end TLS.
+  - CKV_AWS_378
+  # Cloudflare is the WAF and the ALB accepts only Cloudflare's prefix list
+  # (PRD s14); AWS WAF would duplicate it. Dev and prep disable ALB deletion
+  # protection so the stack can be torn down; prod keeps it on.
+  - CKV2_AWS_28
+  - CKV_AWS_150
+  # Checkov cannot see across module boundaries: security groups are attached in
+  # the ecs/k3s modules, Route53 records point at the k3s server's IP, buckets and
+  # public access blocks are created with for_each.
+  - CKV2_AWS_5
+  - CKV2_AWS_23
+  - CKV2_AWS_6
+  # KMS key policies and the permission boundary legitimately use Resource "*" and
+  # broad actions; a key policy's resource is the key itself, and the boundary is
+  # an allow-list ceiling that role policies narrow further.
+  - CKV_AWS_1
+  - CKV_AWS_49
+  - CKV_AWS_107
+  - CKV_AWS_108
+  - CKV_AWS_109
+  - CKV_AWS_110
+  - CKV_AWS_111
+  - CKV_AWS_356
+  - CKV2_AWS_40
+  # Versioning and lifecycle on log and object-store buckets whose objects are
+  # immutable or expired by Loki/Tempo compaction.
+  - CKV_AWS_21
+  - CKV2_AWS_61
+  # Account-level GuardDuty, Config and CloudTrail are configured by the
+  # security-baseline module; Checkov evaluates each resource in isolation.
+  - CKV2_AWS_3
+  - CKV2_AWS_45
+  - CKV2_AWS_48
+  - CKV2_AWS_10
+  - CKV_AWS_252
+  # Lambda environment holds no secrets; the join token and credentials stay in
+  # Secrets Manager. Container Insights is off by PRD s16 (cost).
+  - CKV_AWS_173
+  - CKV_AWS_65
+  # OIDC distribution serves two public documents: no geo restriction or default
+  # root object needed.
+  - CKV_AWS_374
+  - CKV_AWS_305
+  - CKV2_AWS_42
+  # Availability zones are chosen by index from the live list on purpose.
+  - CKV_AWS_394
+  # Rotation of the k3s join token and Git credentials is operational (runbook),
+  # not scheduled.
+  - CKV2_AWS_57
