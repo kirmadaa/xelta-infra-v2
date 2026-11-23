@@ -32,6 +32,17 @@ fi
 %{ endif ~}
 chmod 755 /var/lib/rancher/credentialprovider/bin/* 2>/dev/null || true
 
+# The kubelet fails to start if it is told to use a credential provider whose
+# binary is missing, so the flags are written only when the plugin is installed.
+# Without it the node can still pull public images; set ecr_credential_provider_url
+# (or bake the plugin into the AMI) before deploying workloads from private ECR.
+CRED_ARGS=""
+if [ -x /var/lib/rancher/credentialprovider/bin/ecr-credential-provider ]; then
+  CRED_ARGS=$'  - "image-credential-provider-config=/var/lib/rancher/credentialprovider/config.yaml"\n  - "image-credential-provider-bin-dir=/var/lib/rancher/credentialprovider/bin"'
+else
+  echo "WARNING: ecr-credential-provider not installed; private ECR image pulls will fail" >&2
+fi
+
 cat > /etc/rancher/k3s/config.yaml <<CONFIG
 server: "https://${server_ip}:6443"
 token: "$JOIN_TOKEN"
@@ -45,8 +56,7 @@ kubelet-arg:
   - "system-reserved=cpu=100m,memory=512Mi"
   - "kube-reserved=cpu=100m,memory=512Mi"
   - "eviction-hard=memory.available<300Mi,nodefs.available<10%"
-  - "image-credential-provider-config=/var/lib/rancher/credentialprovider/config.yaml"
-  - "image-credential-provider-bin-dir=/var/lib/rancher/credentialprovider/bin"
+$CRED_ARGS
 CONFIG
 chmod 600 /etc/rancher/k3s/config.yaml
 
