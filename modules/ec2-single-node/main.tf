@@ -259,6 +259,15 @@ resource "aws_autoscaling_group" "this" {
     version = aws_launch_template.this.latest_version
   }
 
+  # The boot script uses the instance role immediately: the role's policies must
+  # exist before the first instance launches (IAM is eventually consistent, so an
+  # update racing the launch makes the first boot fail with UnauthorizedOperation).
+  depends_on = [
+    aws_iam_role_policy.attach,
+    aws_iam_role_policy.additional,
+    aws_iam_instance_profile.this,
+  ]
+
   dynamic "tag" {
     for_each = merge(local.base_tags, { Name = local.name })
     content {

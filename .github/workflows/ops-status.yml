@@ -16,6 +16,10 @@ on:
         type: choice
         default: ap-south-1
         options: [ap-south-1, eu-north-1, us-east-2]
+      replace_k3s_server:
+        description: Terminate the k3s server instance so its auto scaling group launches a fresh one (the data volume and fixed IP carry over)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,6 +38,23 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ inputs.region }}
 
+      - name: Replace the k3s server instance
+        if: inputs.replace_k3s_server
+        run: |
+          id=$(aws autoscaling describe-auto-scaling-groups --region "$REGION" \
+            --query "AutoScalingGroups[?ends_with(AutoScalingGroupName, '-k3s-server') && starts_with(AutoScalingGroupName, 'xelta-${ENV}-')].Instances[].InstanceId" --output text)
+          echo "terminating $id"
+          aws autoscaling terminate-instance-in-auto-scaling-group --region "$REGION" --instance-id "$id" --no-should-decrement-desired-capacity
+          echo "waiting for the replacement"
+          for i in $(seq 1 60); do
+            new=$(aws autoscaling describe-auto-scaling-groups --region "$REGION" \
+              --query "AutoScalingGroups[?ends_with(AutoScalingGroupName, '-k3s-server') && starts_with(AutoScalingGroupName, 'xelta-${ENV}-')].Instances[?LifecycleState=='InService'].InstanceId" --output text)
+            [ -n "$new" ] && [ "$new" != "$id" ] && break
+            sleep 10
+          done
+          echo "new instance: $new"
+          sleep 120
+
       - name: k3s auto scaling groups
         run: |
           aws autoscaling describe-auto-scaling-groups --region "$REGION" \
@@ -48,8 +69,12 @@ jobs:
           [ -n "$id" ] || exit 0
           aws ec2 describe-instances --region "$REGION" --instance-ids $id \
             --query 'Reservations[].Instances[].[State.Name,PrivateIpAddress,LaunchTime,NetworkInterfaces[0].PrivateIpAddresses[].PrivateIpAddress]' --output json
+          echo "--- ENI tags"
+          aws ec2 describe-network-interfaces --region "$REGION" \
+            --filters "Name=attachment.instance-id,Values=$id" \
+            --query 'NetworkInterfaces[].[NetworkInterfaceId,TagSet[?Key==`Component`].Value|[0],PrivateIpAddresses[].PrivateIpAddress]' --output json
           echo "--- console output (tail)"
-          aws ec2 get-console-output --region "$REGION" --instance-id $id --latest --output text 2>/dev/null | tail -n 60 || true
+          aws ec2 get-console-output --region "$REGION" --instance-id $id --latest --output text 2>/dev/null | grep -E 'cloud-init|prelude|k3s|fixed|ERROR|rror' | tail -n 40 || true
           echo "--- SSM"
           aws ssm describe-instance-information --region "$REGION" \
             --filters "Key=InstanceIds,Values=$id" --query 'InstanceInformationList[].[PingStatus,PlatformName]' --output json
