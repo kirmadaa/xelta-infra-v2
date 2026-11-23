@@ -40,6 +40,10 @@ CRED_ARGS=""
 if [ -x /var/lib/rancher/credentialprovider/bin/ecr-credential-provider ]; then
   CRED_ARGS=$'  - "image-credential-provider-config=/var/lib/rancher/credentialprovider/config.yaml"\n  - "image-credential-provider-bin-dir=/var/lib/rancher/credentialprovider/bin"'
 else
+  # k3s loads this file on its own whenever it exists, so a config without its
+  # binary stops the kubelet ("plugin binary executable did not exist"). The file
+  # also persists on the data volume across instance replacements.
+  rm -f /var/lib/rancher/credentialprovider/config.yaml
   echo "WARNING: ecr-credential-provider not installed; private ECR image pulls will fail" >&2
 fi
 
