@@ -123,10 +123,11 @@ data "aws_iam_policy_document" "attach" {
     actions   = ["ec2:AssignPrivateIpAddresses"]
     resources = ["arn:${local.partition}:ec2:${var.region}:${local.account_id}:network-interface/*"]
 
+    # A tag of its own: the shared Component tag can be overridden by callers.
     condition {
       test     = "StringEquals"
-      variable = "aws:ResourceTag/Component"
-      values   = [var.component]
+      variable = "aws:ResourceTag/FixedIpOwner"
+      values   = [local.name]
     }
   }
 
@@ -225,7 +226,7 @@ resource "aws_launch_template" "this" {
   # The boot script may re-assign the fixed IP only on interfaces carrying this tag.
   tag_specifications {
     resource_type = "network-interface"
-    tags          = merge(local.base_tags, { Name = "${local.name}-eni" })
+    tags          = merge(local.base_tags, { Name = "${local.name}-eni", FixedIpOwner = local.name })
   }
 
   update_default_version = true
