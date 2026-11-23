@@ -45,6 +45,7 @@ module "ecs_fargate_service" {
 | `main_mount_points` | Volume mounts for the main container. | `list(object({ sourceVolume = string containerPath = string readOnly = bool }))` | `[]` |
 | `permissions_boundary_arn` | Permission boundary attached to the roles this module creates. | `string` | **required** |
 | `execution_secret_arns` | Secrets Manager / SSM parameter ARNs the execution role may read to inject container_secrets. | `list(string)` | `[]` |
+| `create_task_role_policy` | Attach task_role_policy_json to the task role. A flag because the policy may be unknown at plan time. | `bool` | `false` |
 | `task_role_policy_json` | Optional least-privilege inline policy (JSON) for the task role. | `string` | `null` |
 | `kms_key_arn` | KMS key ARN used for the env bucket and secrets (execution role decrypt) and for the service log groups. | `string` | **required** |
 | `logs_kms_key_arn` | KMS key ARN that encrypts the CloudWatch log groups. | `string` | **required** |
@@ -59,6 +60,7 @@ module "ecs_fargate_service" {
 | `min_capacity` | Autoscaling minimum. Two tasks in different AZs is the PRD minimum for production. | `number` | `2` |
 | `max_capacity` | Autoscaling maximum. | `number` | `10` |
 | `cpu_target` | Target average CPU utilisation (percent) for target-tracking scaling. | `number` | `70` |
+| `enable_alb_request_count_scaling` | Add the ALB request-count target-tracking policy (needs alb_request_count_resource_label). A flag because the label comes from a target group created in the same apply. | `bool` | `false` |
 | `alb_request_count_resource_label` | ALBRequestCountPerTarget resource label (app/<alb>/<id>/targetgroup/<tg>/<id>). When set, a requests-per-target policy is added. | `string` | `null` |
 | `requests_per_target` | Target requests per target per minute when alb_request_count_resource_label is set. | `number` | `1000` |
 | `log_retention_days` | Retention in days of the service's CloudWatch log group (stdout/stderr of the app container). Must be a value CloudWatch accepts, e.g. 14, 30, 90. | `number` | `14` |

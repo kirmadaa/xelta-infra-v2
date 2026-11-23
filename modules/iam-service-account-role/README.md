@@ -25,6 +25,7 @@ module "iam_service_account_role" {
 | `oidc_issuer_url` | OIDC issuer URL of the k3s / EKS cluster (without trailing slash). For k3s this is the public S3 or CloudFront URL that hosts the discovery document. | `string` | **required** |
 | `oidc_provider_arn` | ARN of the IAM OIDC provider registered for the cluster's issuer (created by the k3s-server module). | `string` | **required** |
 | `permissions_boundary_arn` | Permission boundary attached to the role (from iam-baseline). | `string` | **required** |
+| `attach_inline_policy` | Attach inline_policy_json. A flag because the policy may be unknown at plan time. | `bool` | `false` |
 | `inline_policy_json` | Optional inline policy document (JSON) granting least-privilege access for this service account. | `string` | `null` |
 | `policy_arns` | List of IAM policy ARNs to attach to the service-account role. | `list(string)` | `[]` |
 | `tags` | Additional tags merged onto every resource created by this module. | `map(string)` | `{}` |

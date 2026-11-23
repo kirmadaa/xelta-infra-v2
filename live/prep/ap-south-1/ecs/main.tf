@@ -298,6 +298,7 @@ module "frontend" {
   security_group_ids = [local.sg_frontend]
   load_balancers     = [{ target_group_arn = aws_lb_target_group.frontend.arn, container_port = 3000 }]
 
+  enable_alb_request_count_scaling = true
   alb_request_count_resource_label = "${local.alb_arn_suffix}/${aws_lb_target_group.frontend.arn_suffix}"
 
   private_namespace_id       = module.ecs_cluster.namespace_id

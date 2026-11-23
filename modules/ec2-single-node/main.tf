@@ -131,7 +131,7 @@ resource "aws_iam_role_policy" "attach" {
 }
 
 resource "aws_iam_role_policy" "additional" {
-  count = var.additional_policy_json == null ? 0 : 1
+  count = var.attach_additional_policy ? 1 : 0
 
   name   = "component"
   role   = aws_iam_role.this.id

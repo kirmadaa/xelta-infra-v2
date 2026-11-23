@@ -254,6 +254,7 @@ module "service" {
   main_depends_on   = [{ containerName = "config_fetch", condition = "SUCCESS" }]
 
   permissions_boundary_arn = var.permissions_boundary_arn
+  create_task_role_policy  = true
   task_role_policy_json    = data.aws_iam_policy_document.task.json
   kms_key_arn              = var.kms_key_arn
   logs_kms_key_arn         = var.logs_kms_key_arn

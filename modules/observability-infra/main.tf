@@ -362,6 +362,7 @@ module "irsa" {
   oidc_issuer_url          = var.oidc_issuer_url
   oidc_provider_arn        = var.oidc_provider_arn
   permissions_boundary_arn = var.permissions_boundary_arn
+  attach_inline_policy     = true
   inline_policy_json       = each.value.policy
 
   tags = local.base_tags

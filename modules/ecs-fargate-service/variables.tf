@@ -192,6 +192,12 @@ variable "execution_secret_arns" {
   default     = []
 }
 
+variable "create_task_role_policy" {
+  type        = bool
+  description = "Attach task_role_policy_json to the task role. A flag because the policy may be unknown at plan time."
+  default     = false
+}
+
 variable "task_role_policy_json" {
   type        = string
   description = "Optional least-privilege inline policy (JSON) for the task role."
@@ -283,6 +289,12 @@ variable "cpu_target" {
   type        = number
   description = "Target average CPU utilisation (percent) for target-tracking scaling."
   default     = 70
+}
+
+variable "enable_alb_request_count_scaling" {
+  type        = bool
+  description = "Add the ALB request-count target-tracking policy (needs alb_request_count_resource_label). A flag because the label comes from a target group created in the same apply."
+  default     = false
 }
 
 variable "alb_request_count_resource_label" {

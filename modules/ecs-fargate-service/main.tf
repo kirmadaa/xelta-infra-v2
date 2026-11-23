@@ -187,7 +187,7 @@ resource "aws_iam_role" "task" {
 }
 
 resource "aws_iam_role_policy" "task" {
-  count = var.task_role_policy_json == null ? 0 : 1
+  count = var.create_task_role_policy ? 1 : 0
 
   name   = "service"
   role   = aws_iam_role.task.id
@@ -346,7 +346,7 @@ resource "aws_appautoscaling_policy" "cpu" {
 }
 
 resource "aws_appautoscaling_policy" "requests" {
-  count = var.alb_request_count_resource_label == null ? 0 : 1
+  count = var.enable_alb_request_count_scaling ? 1 : 0
 
   name               = "${local.name}-requests"
   policy_type        = "TargetTrackingScaling"

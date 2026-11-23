@@ -358,6 +358,7 @@ module "node" {
   security_group_ids = var.security_group_ids
 
   permissions_boundary_arn = var.permissions_boundary_arn
+  attach_additional_policy = true
   additional_policy_json   = data.aws_iam_policy_document.server.json
 
   root_volume_size = 30

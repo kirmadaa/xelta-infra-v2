@@ -29,6 +29,7 @@ module "ec2_single_node" {
 | `security_group_ids` | Security group IDs attached to the instance. | `list(string)` | **required** |
 | `permissions_boundary_arn` | Permission boundary attached to the instance role. | `string` | **required** |
 | `additional_policy_arns` | Managed policy ARNs attached to the instance role in addition to SSM Session Manager access. | `list(string)` | `[]` |
+| `attach_additional_policy` | Attach additional_policy_json. A separate flag because the policy usually references resources created in the same apply, so its value is unknown at plan time and cannot drive count. | `bool` | `false` |
 | `additional_policy_json` | Optional inline policy (JSON) for component-specific permissions. | `string` | `null` |
 | `root_volume_size` | Size in GiB of the root EBS volume. | `number` | `30` |
 | `data_volume_size` | Size in GiB of the persistent data volume. | `number` | **required** |

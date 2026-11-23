@@ -66,6 +66,12 @@ variable "additional_policy_arns" {
   default     = []
 }
 
+variable "attach_additional_policy" {
+  type        = bool
+  description = "Attach additional_policy_json. A separate flag because the policy usually references resources created in the same apply, so its value is unknown at plan time and cannot drive count."
+  default     = false
+}
+
 variable "additional_policy_json" {
   type        = string
   description = "Optional inline policy (JSON) for component-specific permissions."

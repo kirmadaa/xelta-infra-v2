@@ -43,6 +43,12 @@ variable "permissions_boundary_arn" {
   type        = string
 }
 
+variable "attach_inline_policy" {
+  type        = bool
+  description = "Attach inline_policy_json. A flag because the policy may be unknown at plan time."
+  default     = false
+}
+
 variable "inline_policy_json" {
   description = "Optional inline policy document (JSON) granting least-privilege access for this service account."
   type        = string
