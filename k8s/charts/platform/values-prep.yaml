@@ -1,4 +1,0 @@
-valkey:
-  maxmemory: 1gb
-  memoryLimit: 1536Mi
-  storage: 5Gi

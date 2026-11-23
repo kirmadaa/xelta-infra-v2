@@ -1,6 +1,0 @@
-valkey:
-  maxmemory: 3gb
-  memoryLimit: 4Gi
-  storage: 20Gi
-  global:
-    enabled: true # primary Mumbai, replicas Paris + Ohio (global_valkey in tfvars)

@@ -1,0 +1,256 @@
+# -----------------------------------------------------------------------------
+# modules/ec2-single-node/main.tf
+#
+# Why the fixed address is a secondary IP in the launch template rather than a
+# separately attached network interface: an ASG cannot launch with a pre-existing
+# ENI, and a second interface needs policy routing for replies. A fixed IP on the
+# primary interface survives replacement (the group terminates before it
+# launches, so the address is free) and needs no extra OS configuration.
+# -----------------------------------------------------------------------------
+
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+data "aws_subnet" "this" {
+  id = var.subnet_id
+}
+
+locals {
+  name_prefix = "${var.org}-${var.env}-${var.region_short}"
+  name        = "${local.name_prefix}-${var.component}"
+  partition   = data.aws_partition.current.partition
+  account_id  = data.aws_caller_identity.current.account_id
+  az          = data.aws_subnet.this.availability_zone
+
+  base_tags = merge(
+    {
+      Project     = var.org
+      Environment = var.env
+      Region      = var.region
+      Component   = var.component
+      ManagedBy   = "terraform"
+    },
+    var.tags,
+  )
+}
+
+# ---------------------------------------------------------------------------
+# Persistent data volume
+# ---------------------------------------------------------------------------
+
+resource "aws_ebs_volume" "data" {
+  availability_zone = local.az
+  size              = var.data_volume_size
+  type              = "gp3"
+  iops              = var.data_volume_iops
+  throughput        = var.data_volume_throughput
+  encrypted         = true
+  kms_key_id        = var.kms_key_arn
+
+  tags = merge(local.base_tags, {
+    Name      = "${local.name}-data"
+    Lifecycle = "persistent"
+  })
+}
+
+# ---------------------------------------------------------------------------
+# Instance role: SSM Session Manager (no SSH) plus volume re-attachment
+# ---------------------------------------------------------------------------
+
+data "aws_iam_policy_document" "trust" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["ec2.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "this" {
+  name                 = "${local.name}-instance"
+  assume_role_policy   = data.aws_iam_policy_document.trust.json
+  permissions_boundary = var.permissions_boundary_arn
+
+  tags = merge(local.base_tags, { Name = "${local.name}-instance" })
+}
+
+resource "aws_iam_role_policy_attachment" "ssm" {
+  role       = aws_iam_role.this.name
+  policy_arn = "arn:${local.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_role_policy_attachment" "additional" {
+  for_each = toset(var.additional_policy_arns)
+
+  role       = aws_iam_role.this.name
+  policy_arn = each.value
+}
+
+data "aws_iam_policy_document" "attach" {
+  statement {
+    sid       = "DescribeVolumes"
+    effect    = "Allow"
+    actions   = ["ec2:DescribeVolumes"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "AttachOwnVolume"
+    effect    = "Allow"
+    actions   = ["ec2:AttachVolume"]
+    resources = [aws_ebs_volume.data.arn]
+  }
+
+  statement {
+    sid       = "AttachToTaggedInstances"
+    effect    = "Allow"
+    actions   = ["ec2:AttachVolume"]
+    resources = ["arn:${local.partition}:ec2:${var.region}:${local.account_id}:instance/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Component"
+      values   = [var.component]
+    }
+  }
+
+  statement {
+    sid       = "UseVolumeKey"
+    effect    = "Allow"
+    actions   = ["kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKeyWithoutPlaintext"]
+    resources = [var.kms_key_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "attach" {
+  name   = "reattach-data-volume"
+  role   = aws_iam_role.this.id
+  policy = data.aws_iam_policy_document.attach.json
+}
+
+resource "aws_iam_role_policy" "additional" {
+  count = var.additional_policy_json == null ? 0 : 1
+
+  name   = "component"
+  role   = aws_iam_role.this.id
+  policy = var.additional_policy_json
+}
+
+resource "aws_iam_instance_profile" "this" {
+  name = "${local.name}-instance"
+  role = aws_iam_role.this.name
+
+  tags = local.base_tags
+}
+
+# ---------------------------------------------------------------------------
+# Launch template and group
+# ---------------------------------------------------------------------------
+
+resource "aws_launch_template" "this" {
+  name_prefix   = "${local.name}-"
+  image_id      = var.ami_id
+  instance_type = var.instance_type
+  ebs_optimized = true
+
+  iam_instance_profile {
+    arn = aws_iam_instance_profile.this.arn
+  }
+
+  network_interfaces {
+    device_index                = 0
+    associate_public_ip_address = false
+    delete_on_termination       = true
+    security_groups             = var.security_group_ids
+    subnet_id                   = var.subnet_id
+    ipv4_addresses              = [var.fixed_private_ip]
+  }
+
+  block_device_mappings {
+    device_name = "/dev/xvda"
+
+    ebs {
+      volume_size           = var.root_volume_size
+      volume_type           = "gp3"
+      encrypted             = true
+      kms_key_id            = var.kms_key_arn
+      delete_on_termination = true
+    }
+  }
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+    instance_metadata_tags      = "disabled"
+  }
+
+  monitoring {
+    enabled = false
+  }
+
+  user_data = base64encode(templatefile("${path.module}/templates/prelude.sh.tpl", {
+    region           = var.region
+    volume_id        = aws_ebs_volume.data.id
+    mount_path       = var.data_mount_path
+    component_script = var.user_data
+  }))
+
+  tag_specifications {
+    resource_type = "instance"
+    tags          = merge(local.base_tags, { Name = local.name })
+  }
+
+  tag_specifications {
+    resource_type = "volume"
+    tags          = merge(local.base_tags, { Name = "${local.name}-root" })
+  }
+
+  update_default_version = true
+
+  tags = local.base_tags
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_autoscaling_group" "this" {
+  name                = local.name
+  min_size            = 1
+  max_size            = 1
+  desired_capacity    = 1
+  vpc_zone_identifier = [var.subnet_id]
+
+  health_check_type         = "EC2"
+  health_check_grace_period = var.health_check_grace_period
+
+  # Terminate before launch: the fixed IP and the data volume can be held by only
+  # one instance at a time.
+  instance_maintenance_policy {
+    min_healthy_percentage = 0
+    max_healthy_percentage = 100
+  }
+
+  launch_template {
+    id      = aws_launch_template.this.id
+    version = aws_launch_template.this.latest_version
+  }
+
+  dynamic "tag" {
+    for_each = merge(local.base_tags, { Name = local.name })
+    content {
+      key                 = tag.key
+      value               = tag.value
+      propagate_at_launch = true
+    }
+  }
+
+  # Desired/min/max never change; version bumps replace the instance only when an
+  # operator terminates it during a drained, per-region upgrade.
+  lifecycle {
+    ignore_changes = [desired_capacity]
+  }
+}

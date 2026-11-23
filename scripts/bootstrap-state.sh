@@ -1,48 +1,95 @@
 #!/usr/bin/env bash
-# Creates (idempotently) the S3 bucket that stores Terraform state for every env.
-# Locking uses S3-native lockfiles (Terraform >= 1.10), so no DynamoDB table.
+# bootstrap-state.sh - create the Terraform state buckets (PRD s19 "Remote state").
 #
-#   PROJECT=xelta STATE_REGION=ap-south-1 ./scripts/bootstrap-state.sh
+# Run ONCE per AWS account, with administrator credentials, before the first
+# terraform init. Terraform cannot create its own state bucket.
+#
+#   production account:  ./scripts/bootstrap-state.sh prod     (prod + prep buckets)
+#   dev account:         ./scripts/bootstrap-state.sh dev
+#
+# Buckets: <org>-<env>-<region_short>-tfstate for each region the environment uses,
+# plus <org>-<env>-global-tfstate in us-east-2 for the global and connectivity roots.
+# Each bucket is versioned, KMS-encrypted (a dedicated key per bucket, because the
+# regional network layer does not exist yet), TLS-only and delete-protected.
+#
+# Locking uses S3 native lock files (use_lockfile = true); no DynamoDB table.
+# Usage: scripts/bootstrap-state.sh <prod|dev> [--dry-run]
 set -euo pipefail
 
-PROJECT="${PROJECT:-xelta}"
-STATE_REGION="${STATE_REGION:-ap-south-1}"
-ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
-BUCKET="${PROJECT}-tfstate-${ACCOUNT_ID}"
+ENVIRONMENT="${1:?usage: $0 <prod|dev> [--dry-run]}"
+DRY_RUN="${2:-}"
+ORG="${ORG:-xelta}"
+GLOBAL_REGION="us-east-2"
 
-echo "State bucket: s3://${BUCKET} (${STATE_REGION})"
+case "$ENVIRONMENT" in
+  prod) BUCKETS=("us-east-2:${ORG}-prod-global-tfstate" "ap-south-1:${ORG}-prod-aps1-tfstate" "eu-north-1:${ORG}-prod-eun1-tfstate" "us-east-2:${ORG}-prod-use2-tfstate" "ap-south-1:${ORG}-prep-aps1-tfstate") ;;
+  dev)  BUCKETS=("us-east-2:${ORG}-dev-global-tfstate" "ap-south-1:${ORG}-dev-aps1-tfstate") ;;
+  *) echo "environment must be prod or dev" >&2; exit 2 ;;
+esac
 
-if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
-  echo "Bucket exists; re-applying settings."
-else
-  aws s3api create-bucket --bucket "$BUCKET" --region "$STATE_REGION" \
-    --create-bucket-configuration "LocationConstraint=${STATE_REGION}" >/dev/null
-  echo "Bucket created."
-fi
+run() { if [ -n "$DRY_RUN" ]; then echo "[dry-run] $*"; else "$@"; fi; }
 
-aws s3api put-bucket-ownership-controls --bucket "$BUCKET" \
-  --ownership-controls 'Rules=[{ObjectOwnership=BucketOwnerEnforced}]'
+ensure_key() {
+  local region="$1" alias="$2" key_id
+  key_id=$(aws kms describe-key --region "$region" --key-id "alias/${alias}" --query 'KeyMetadata.KeyId' --output text 2>/dev/null || true)
+  if [ -z "$key_id" ] || [ "$key_id" = "None" ]; then
+    [ -n "$DRY_RUN" ] && { echo "dry-run-key"; return; }
+    key_id=$(aws kms create-key --region "$region" --description "Terraform state (${alias})" \
+      --query 'KeyMetadata.KeyId' --output text)
+    aws kms enable-key-rotation --region "$region" --key-id "$key_id"
+    aws kms create-alias --region "$region" --alias-name "alias/${alias}" --target-key-id "$key_id"
+  fi
+  echo "$key_id"
+}
 
-aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration \
-  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+create_state_bucket() {
+  local region="$1" bucket="$2" key_id
 
-aws s3api put-bucket-versioning --bucket "$BUCKET" --versioning-configuration Status=Enabled
+  if aws s3api head-bucket --bucket "$bucket" --region "$region" 2>/dev/null; then
+    echo "exists: $bucket"
+    return
+  fi
+  echo "creating: $bucket ($region)"
+  key_id=$(ensure_key "$region" "${bucket}")
 
-aws s3api put-bucket-encryption --bucket "$BUCKET" --server-side-encryption-configuration \
-  '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"},"BucketKeyEnabled":true}]}'
+  if [ "$region" = "us-east-1" ]; then
+    run aws s3api create-bucket --bucket "$bucket" --region "$region" --object-ownership BucketOwnerEnforced
+  else
+    run aws s3api create-bucket --bucket "$bucket" --region "$region" \
+      --create-bucket-configuration "LocationConstraint=${region}" --object-ownership BucketOwnerEnforced
+  fi
 
-aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET" --lifecycle-configuration '{
-  "Rules":[{"ID":"expire-old-state-versions","Status":"Enabled","Filter":{},
-    "NoncurrentVersionExpiration":{"NoncurrentDays":90},
-    "AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}'
+  run aws s3api put-bucket-versioning --bucket "$bucket" --region "$region" \
+    --versioning-configuration Status=Enabled
+  run aws s3api put-bucket-encryption --bucket "$bucket" --region "$region" \
+    --server-side-encryption-configuration "{\"Rules\":[{\"ApplyServerSideEncryptionByDefault\":{\"SSEAlgorithm\":\"aws:kms\",\"KMSMasterKeyID\":\"${key_id}\"},\"BucketKeyEnabled\":true}]}"
+  run aws s3api put-public-access-block --bucket "$bucket" --region "$region" \
+    --public-access-block-configuration "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+  run aws s3api put-bucket-lifecycle-configuration --bucket "$bucket" --region "$region" \
+    --lifecycle-configuration '{"Rules":[{"ID":"expire-old-state-versions","Status":"Enabled","Filter":{},"NoncurrentVersionExpiration":{"NoncurrentDays":365,"NewerNoncurrentVersions":100},"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":7}}]}'
+  # Block deletion of the bucket and refuse plain-HTTP access.
+  run aws s3api put-bucket-policy --bucket "$bucket" --region "$region" --policy "{
+    \"Version\":\"2012-10-17\",
+    \"Statement\":[
+      {\"Sid\":\"DenyInsecureTransport\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":\"s3:*\",
+       \"Resource\":[\"arn:aws:s3:::${bucket}\",\"arn:aws:s3:::${bucket}/*\"],
+       \"Condition\":{\"Bool\":{\"aws:SecureTransport\":\"false\"}}},
+      {\"Sid\":\"DenyBucketDeletion\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":\"s3:DeleteBucket\",
+       \"Resource\":\"arn:aws:s3:::${bucket}\"}
+    ]}"
+  echo "created: $bucket"
+}
 
-aws s3api put-bucket-policy --bucket "$BUCKET" --policy "{
-  \"Version\":\"2012-10-17\",
-  \"Statement\":[{\"Sid\":\"DenyInsecureTransport\",\"Effect\":\"Deny\",\"Principal\":\"*\",\"Action\":\"s3:*\",
-    \"Resource\":[\"arn:aws:s3:::${BUCKET}\",\"arn:aws:s3:::${BUCKET}/*\"],
-    \"Condition\":{\"Bool\":{\"aws:SecureTransport\":\"false\"}}}]}"
+echo "== Bootstrapping Terraform state for ${ORG}/${ENVIRONMENT} =="
+for entry in "${BUCKETS[@]}"; do
+  create_state_bucket "${entry%%:*}" "${entry#*:}"
+done
 
-aws s3api put-bucket-tagging --bucket "$BUCKET" \
-  --tagging "TagSet=[{Key=Project,Value=${PROJECT}},{Key=ManagedBy,Value=bootstrap-state.sh}]"
+cat <<NEXT
 
-echo "Done. Backend bucket: ${BUCKET}"
+Next steps (docs/deployment-order.md has the full sequence):
+  1. live/${ENVIRONMENT}/global/iam            CI roles and permission boundary
+  2. put the plan/apply role ARNs into the GitHub secrets and environments
+  3. live/${ENVIRONMENT}/global/security       CloudTrail, GuardDuty, Security Hub
+  4. regional network layers, then the rest
+NEXT

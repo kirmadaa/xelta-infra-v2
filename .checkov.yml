@@ -1,0 +1,34 @@
+# Checkov configuration. Every skip names the PRD decision that justifies it.
+framework:
+  - terraform
+quiet: true
+skip-check:
+  # S3 access logging / replication on internal buckets: ALB logs, flow logs and
+  # CloudTrail already provide the audit trail; per-bucket server access logs add
+  # cost without a stated requirement (PRD s15 audit logging).
+  - CKV_AWS_18
+  - CKV2_AWS_62
+  - CKV_AWS_144
+  # Cross-region replication of buckets: only PostgreSQL backups replicate, and
+  # only inside the jurisdiction (PRD s12). That lives in the data repository.
+  # KMS CMK is used for every data store; AWS-managed keys are accepted for
+  # CloudFront-served public OIDC documents and ALB access logs (service limits).
+  - CKV_AWS_145
+  # Lambda in a VPC / DLQ / code signing: the two functions are stateless, reach
+  # only AWS APIs, and are invoked by AWS services.
+  - CKV_AWS_117
+  - CKV_AWS_116
+  - CKV_AWS_272
+  # Open egress on node and gateway groups: PRD s15 keeps outbound open via NAT;
+  # ingress is the control.
+  - CKV_AWS_382
+  # CloudFront default certificate / WAF / logging on the OIDC issuer distribution:
+  # serves two public documents, no cookies, no custom domain.
+  - CKV_AWS_174
+  - CKV_AWS_68
+  - CKV_AWS_86
+  - CKV_AWS_310
+  - CKV2_AWS_32
+  - CKV2_AWS_47
+  # Public IP on the NAT gateway EIP is by design.
+  - CKV_AWS_130

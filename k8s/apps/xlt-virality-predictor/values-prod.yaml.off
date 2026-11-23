@@ -1,2 +1,0 @@
-image:
-  tag: "8377267edb15" # xlt-virality-predictor@deploy/staging (build-image tags = commit SHA)

@@ -1,2 +1,0 @@
-image:
-  tag: "ec2e3fc6f64a" # dubbing@deploy/prod (build-image tags = commit SHA)

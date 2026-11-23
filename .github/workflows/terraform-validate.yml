@@ -1,0 +1,127 @@
+name: Terraform Validate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "live/**"
+      - "modules/**"
+      - "scripts/**"
+      - ".github/workflows/**"
+      - ".terraform-version"
+      - ".tflint.hcl"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: "1.10.5"
+  TF_IN_AUTOMATION: "true"
+  # Provider plugins are cached between jobs; init uses -backend=false so no
+  # cloud credentials are needed to validate.
+  TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform-plugin-cache
+
+jobs:
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+      - run: terraform fmt -check -recursive -diff
+
+  roots-in-sync:
+    name: Roots match templates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+      - run: python3 scripts/render-roots.py --check
+
+  docs-in-sync:
+    name: Module READMEs match the code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/gen-module-docs.py --check
+
+  discover:
+    name: Discover modules and roots
+    runs-on: ubuntu-latest
+    outputs:
+      dirs: ${{ steps.find.outputs.dirs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        run: |
+          set -euo pipefail
+          roots=$(python3 scripts/changed-roots.py --all)
+          mods=$(find modules -mindepth 1 -maxdepth 1 -type d | sort | jq -R . | jq -sc .)
+          nested=$(find modules -mindepth 2 -maxdepth 2 -type d \( -name regional -o -name regional-settings \) | sort | jq -R . | jq -sc .)
+          echo "dirs=$(jq -nc --argjson r "$roots" --argjson m "$mods" --argjson n "$nested" '$r + $m + $n')" >> "$GITHUB_OUTPUT"
+
+  validate:
+    name: Validate ${{ matrix.dir }}
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJson(needs.discover.outputs.dirs) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+      - uses: actions/cache@v4
+        with:
+          path: .terraform-plugin-cache
+          key: tf-plugins-${{ hashFiles('**/versions.tf', '**/terraform.tf') }}
+      - run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
+      # Modules that declare provider aliases (vpc-peering, ecr, security-baseline)
+      # cannot be validated standalone; they are validated through the roots that call them.
+      - name: Init and validate
+        working-directory: ${{ matrix.dir }}
+        run: |
+          case "${{ matrix.dir }}" in
+            modules/vpc-peering|modules/ecr|modules/security-baseline)
+              echo "validated through its calling root"; exit 0 ;;
+          esac
+          terraform init -backend=false -input=false
+          terraform validate
+
+  tflint:
+    name: tflint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.54.0
+      - run: tflint --init
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl" --format compact
+
+  security-scan:
+    name: Checkov
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: .
+          framework: terraform
+          quiet: true
+          soft_fail: false
+          skip_check: ""
+          config_file: .checkov.yml

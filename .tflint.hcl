@@ -1,27 +1,46 @@
 config {
-  call_module_type = "local"
-  force            = false
-}
-
-plugin "terraform" {
-  enabled = true
-  preset  = "all"
+  format              = "compact"
+  plugin_dir          = "~/.tflint.d/plugins"
+  call_module_type    = "local"
+  force               = false
+  disabled_by_default = false
 }
 
 plugin "aws" {
   enabled = true
-  version = "0.50.0"
+  version = "0.35.0"
   source  = "github.com/terraform-linters/tflint-ruleset-aws"
 }
 
-# Resource/variable names: snake_case everywhere.
+rule "terraform_deprecated_interpolation" {
+  enabled = true
+}
+
+rule "terraform_documented_outputs" {
+  enabled = true
+}
+
+rule "terraform_documented_variables" {
+  enabled = true
+}
+
 rule "terraform_naming_convention" {
   enabled = true
   format  = "snake_case"
 }
 
-# Child modules inherit provider config from the root; they declare sources
-# and minimum versions only (enforced by terraform_required_providers).
-rule "terraform_module_version" {
-  enabled = false # local modules only, no registry versions
+rule "terraform_required_providers" {
+  enabled = true
+}
+
+rule "terraform_required_version" {
+  enabled = true
+}
+
+rule "terraform_typed_variables" {
+  enabled = true
+}
+
+rule "terraform_unused_declarations" {
+  enabled = true
 }

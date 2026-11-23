@@ -1,12 +1,37 @@
+# Terraform
 .terraform/
 *.tfstate
 *.tfstate.*
 *.tfplan
+tfplan
+.terraform.lock.hcl.backup
 crash.log
+crash.*.log
 override.tf
 override.tf.json
 *_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
 
-# k8s render output (CI / local)
-out/
-render-*/
+# Sensitive files
+*.pem
+*.key
+secrets.auto.tfvars
+*.auto.tfvars.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+*.log
+
+# Lambda build output
+.build/

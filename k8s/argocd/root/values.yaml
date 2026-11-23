@@ -1,7 +1,0 @@
-# Set per region by the argocd-bootstrap workflow (root Application helm parameters).
-env: ""        # dev | prep | prod
-region: ""     # e.g. ap-south-1
-accountId: ""  # AWS account (ECR registry)
-
-repoURL: git@github.com:kirmadaa/xelta-infra-v2.git
-revision: main

@@ -1,2 +1,0 @@
-image:
-  tag: "6c04e209b844" # comic-flow@deploy/prod-comic (build-image tags = commit SHA)

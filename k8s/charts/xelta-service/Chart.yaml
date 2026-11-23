@@ -1,5 +1,0 @@
-apiVersion: v2
-name: xelta-service
-description: One Xelta service on k3s - API Deployment (+ optional workers), Service (optional NodePort for Kong), HPA, PDB.
-type: application
-version: 0.1.0

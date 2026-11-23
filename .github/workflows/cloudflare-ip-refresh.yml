@@ -1,0 +1,37 @@
+name: Cloudflare IP Refresh
+
+# Cloudflare publishes its edge ranges; the ALB security groups trust only the
+# managed prefix list built from them. This job keeps the list current. Terraform
+# ignores the list's entries, so there is no drift.
+
+on:
+  schedule:
+    - cron: "40 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    name: ${{ matrix.environment }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [prod, dev]
+    environment: ${{ matrix.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-2
+      - name: Update prefix lists
+        run: |
+          if [ "${{ matrix.environment }}" = "prod" ]; then
+            scripts/update-cloudflare-ips.sh prod
+          else
+            scripts/update-cloudflare-ips.sh dev
+          fi

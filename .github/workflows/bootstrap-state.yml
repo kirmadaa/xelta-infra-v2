@@ -1,30 +1,33 @@
-name: bootstrap-state
+name: Bootstrap state buckets
 
-# Run once per AWS account (Actions -> bootstrap-state -> Run workflow) before
-# the first plan. Safe to re-run: it only (re)applies bucket settings.
+# One-time per AWS account: creates the Terraform state buckets (versioned, KMS,
+# TLS-only). Terraform cannot create its own state bucket. Safe to re-run.
+
 on:
   workflow_dispatch:
+    inputs:
+      environment:
+        description: prod creates the prod and prep buckets, dev the dev buckets
+        type: choice
+        required: true
+        options: [dev, prod]
+      dry_run:
+        description: Print the commands without running them
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
   bootstrap:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ap-south-1
-
-      - name: create / harden state bucket
-        env:
-          PROJECT: xelta
-          STATE_REGION: ap-south-1
-        run: ./scripts/bootstrap-state.sh
+      - run: scripts/bootstrap-state.sh "${{ inputs.environment }}" ${{ inputs.dry_run && '--dry-run' || '' }}

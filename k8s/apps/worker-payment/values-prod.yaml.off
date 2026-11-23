@@ -1,2 +1,0 @@
-image:
-  tag: "32bd8d2915fc" # worker-payment@deploy/prod (build-image tags = commit SHA)

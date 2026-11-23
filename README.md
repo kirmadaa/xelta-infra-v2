@@ -1,141 +1,102 @@
-# Xelta infrastructure (Terraform)
+# Xelta Infrastructure v2
 
-Per region (Mumbai `ap-south-1`, Paris `eu-west-3`, Ohio `us-east-2`; N. Virginia `us-east-1` is being retired and Frankfurt `eu-central-1` is still supported but not used in prod):
+Multi-region hybrid ECS + k3s platform on AWS, built from the PRD *Multi-Region Hybrid ECS + k3s Platform on AWS* (revision 2). Three production regions (ap-south-1, eu-north-1, us-east-2) joined by VPC peering, running frontend, backend and Kong on Fargate and about 50 long-tail services on one k3s server per region. Prep and dev run in ap-south-1 only.
 
-| Layer | What runs | Capacity |
-|---|---|---|
-| **ALB → Kong (ECS)** | Single entry point: the ALB forwards everything to Kong, which routes by host (`gateway_routes`) | Fargate, min 2 tasks (both On-Demand), multi-AZ, scales at 70% CPU. DB-less |
-| **ECS Fargate** | Frontend + backend, reached by Kong through Cloud Map (`frontend.ecs.internal`, `backend.ecs.internal`) | First task On-Demand, then 20% OD / 80% Spot. Min 2 tasks. Scales at 80% CPU |
-| **k3s server** | 1 node: control plane **and** workloads | On-Demand, ASG min=max=1 (self-healing). State on a persistent EBS volume with daily snapshots |
-| **k3s agents** | Extra nodes, added only under load | ASG min 0, **50% Spot**, scaled by cluster-autoscaler |
-| **Valkey** | Queues (BullMQ, Celery, RQ) and cache, on the k3s server node | AOF on its persistent EBS volume |
-| **ECR** | The region's own image repositories | No cross-region replication; `build-image` pushes to each region |
+**Out of scope here:** PostgreSQL and Valkey (nodes, backups, replication, failover). They are built in a separate Terraform repository; see [docs/data-repository-contract.md](docs/data-repository-contract.md).
 
-**Network architecture:** [Production network flow diagram](docs/network-flow.md) — regional VPCs, ALB → Kong routing, ECS/Cloud Map, k3s/Valkey, inter-region peering, image publishing, and security caveats.
+## Architecture
 
-**Machines:** memory-optimised Graviton4 (`r8g`, 8 GiB per vCPU) with `r7g`/`r8gd`/`r7gd` of the same shape as Spot fallbacks. Every region in an env uses **identical** instance types: they're set once in `k3s` and can't be overridden per region.
+| Layer | Technology | Where |
+| --- | --- | --- |
+| Edge | Cloudflare load balancing, WAF, TLS Full (strict), origin lock-down | `live/prod/global/cloudflare` |
+| Entry | Public ALB restricted to Cloudflare; host rules for the app and API hostnames | `ecs` layer, per region |
+| Core services | ECS on Fargate: one on-demand task per service, then 20% on-demand and 80% Spot. Frontend, backend, Kong OSS (DB-less) | `ecs` layer |
+| Long-tail services | k3s on one r8g.xlarge server (control plane and workloads), Spot agents from zero, Traefik as internal ingress | `k3s` layer |
+| Delivery | Argo CD per cluster, hub in ap-south-1; ECS rolled by the release pipeline | `k3s-bootstrap` layer |
+| Images | ECR in us-east-2 replicated to the other two regions, pull-through caches everywhere | `live/prod/global/ecr` |
+| Connectivity | VPC peering full mesh, one private zone per region | `live/prod/connectivity` |
+| Observability | Loki and Tempo storage, IRSA roles, alert topic, alarms independent of the k3s server | `observability` layer |
+| Security | KMS per region, GuardDuty, Security Hub, Config, CloudTrail with Object Lock | `network`, `global/security` |
 
-| Env | Server (1 per region, On-Demand) | Agents (0..N, 50% Spot) |
-|---|---|---|
-| dev (Mumbai only) | r8g.medium (1 vCPU / 8 GiB) | r8g/r7g/r8gd/r7gd .medium, max 3 |
-| prep (Mumbai only) | r8g.large (2 vCPU / 16 GiB) | same family .large, max 3 |
-| prod (3 regions) | r8g.large (2 vCPU / 16 GiB), sized for the current 8-vCPU quota | same family .large, max 6 |
-
-**Not managed here:** Cloudflare, MongoDB Atlas, Postgres. Private subnets and optional VPC peering exist so you can attach your DBs.
-
-## Layout
+## Repository layout
 
 ```
-.github/workflows/  terraform-ci (PR checks + plans), terraform-deploy (apply), bootstrap-state,
-                    build-image (service image -> every region's ECR), argocd-bootstrap, env-sync, ops-status,
-                    k3s-roll (replace a region's k3s nodes)
-scripts/            bootstrap-state.sh (S3 state bucket); env-merge.py / env-strip.py (used by env-sync)
-k8s/                GitOps (Argo CD): Helm charts, per-app values, Argo CD root app (see k8s/README.md)
-live/               the root module (one copy for all envs)
-envs/<env>/         backend.hcl + terraform.tfvars  (dev | prep | prod)
-modules/network     VPC, subnets, optional NAT, S3 endpoint, flow logs, default-SG lockdown
-modules/ecs         cluster, ALB (per-service rules or -> gateway), Fargate services, Cloud Map, env-file bucket, autoscaling
-modules/k3s         server/agent ASGs, IAM, bootstrap scripts, autoscaler, spot handler
-modules/region      network + ecr + ecs + k3s for one region
-modules/private-bucket  hardened private S3 bucket (ECS env files)
+modules/                 21 reusable modules, each with main/variables/outputs/versions and a generated README
+live/
+  prod/
+    global/{iam,security,ecr,cloudflare}/
+    connectivity/
+    {ap-south-1,eu-north-1,us-east-2}/{network,k3s,ecs,k3s-bootstrap,observability}/
+  prep/ap-south-1/{network,k3s,ecs,k3s-bootstrap}/     production account, shares VPC, NAT and ALB
+  dev/{global/{iam,security},ap-south-1/{network,k3s,ecs,k3s-bootstrap}}/   separate account
+scripts/
+  render-roots.py        renders the thin roots from templates (CI checks they match)
+  changed-roots.py       roots affected by a diff, in apply order
+  gen-module-docs.py     module READMEs from the code
+  bootstrap-state.sh     state buckets, once per account
+  update-cloudflare-ips.sh
+docs/                    deployment order, decisions, data contract, runbooks
+.github/workflows/       validate, plan, apply, drift, Cloudflare range refresh
 ```
 
-## Deploying (GitHub Actions)
+One root holds one layer; one state file per environment, region and layer. The roots under `live/` are generated from `scripts/templates/` because the three production regions, prep and dev share logic and differ only in constants. Edit the template, run `scripts/render-roots.py`, and commit both. `render-roots.py --check` fails CI on any difference.
 
-### One-time setup
+## Standards
 
-1. **Repository secrets** (Settings → Secrets and variables → Actions):
-   `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. Use a dedicated IAM user for CI only.
-   `SERVICE_REPOS_TOKEN` (for `build-image`): fine-grained PAT, read-only **Contents** on the
-   `matchbest-group` service repos.
-   For separate AWS accounts per env, add the same two secrets on each GitHub Environment instead (they override the repo-level ones for deploys).
-2. **GitHub Environments** (Settings → Environments): create `dev`, `prep`, `prod`.
-   Add **required reviewers** to `prep` and `prod` so every apply waits for approval.
-3. **State bucket:** Actions → **bootstrap-state** → Run workflow. This creates `xelta-tfstate-<account_id>` in ap-south-1 (versioned, encrypted, public access blocked, TLS-only). Re-running is safe.
-4. **Branch protection** on `main`: require PRs and the `terraform-ci` checks to pass.
+| Topic | Standard |
+| --- | --- |
+| Terraform | 1.10.5 pinned in `required_version`, `.terraform-version` and CI; AWS provider `~> 5.82`; S3 native state locking (`use_lockfile`), no DynamoDB |
+| State | `<org>-<env>-<region_short>-tfstate` per region plus `<org>-<env>-global-tfstate`; key `<env>/<region>/<layer>/terraform.tfstate`; versioned, KMS-encrypted, TLS-only, deletion-denied |
+| Dependencies | Layers publish to `/platform/tf/<env>/<region>/<layer>/*` in Parameter Store; no root reads another's state |
+| Names | `<org>-<env>-<region_short>-<component>-<qualifier>` (`xelta-prod-aps1-ecs-backend`) |
+| Tags | `Project`, `Environment`, `Region`, `Component`, `Owner`, `CostCenter`, `ManagedBy`, `Repository` via provider `default_tags` |
+| Secrets | No secret values in variables, state or plan output. Secrets Manager containers are created empty; the k3s join token is generated on the server; Git credentials and env files are written by operators and CI |
+| IAM | No users or long-lived keys. GitHub OIDC; plan role read-only; apply role limited to environments with required reviewers and to roles that carry the permission boundary; one execution and one task role per ECS service; IRSA per Kubernetes service account |
+| Network | Only the ALB and NAT have public addresses; no SSH (Session Manager only); IMDSv2 with hop limit 1; TLS 1.2 or later; default security group has no rules |
+| Encryption | Customer-managed KMS keys (data, logs, secrets, state) with rotation; EBS encryption by default on |
+| Images | Deployed by digest only; immutable tags; scan on push plus continuous scanning |
+| Change safety | Plan on every PR, apply only through the manual `deploy` run after environment approval (reviewers on `prod`), nightly drift detection |
 
-### Day to day
+## CI/CD
 
-| You do | What runs |
-|---|---|
-| Open a PR | `terraform-ci`: fmt, validate, tflint, checkov, shellcheck, actionlint, then a **plan for dev, prep and prod**, posted as PR comments |
-| Merge to `main` | `terraform-deploy`: **apply dev** |
-| Actions → terraform-deploy → Run (env + action) | plan / apply / destroy any env. prep/prod wait for reviewer approval. Destroy also needs `confirm = destroy-<env>` |
+| Workflow | Trigger | Does |
+| --- | --- | --- |
+| `terraform-validate` | PR | fmt, roots-match-templates, `validate` for every module and root, tflint, Checkov |
+| `terraform-plan` | PR | Plans only the affected roots (including roots that use a changed module) with the repository AWS keys, posts each plan as an updating PR comment |
+| `deploy` | manual | Choose `dev`, `prep` or `prod`, then plan or apply, optionally narrowed to a region and a layer. Roots run one at a time in layer order; the GitHub environment of that name gates the run |
+| `bootstrap-state` | manual, once per account | Creates the Terraform state buckets (dry run by default) |
+| `drift-detection` | nightly | `plan -detailed-exitcode` on every root; opens or updates a `drift` issue |
+| `cloudflare-ip-refresh` | weekly | Updates the Cloudflare managed prefix lists |
 
-Locking uses S3-native lockfiles (`use_lockfile`), so there's no DynamoDB table.
+GitHub configuration (also in [docs/deployment-order.md](docs/deployment-order.md)): environments `dev`, `prep`, `prod` (put required reviewers on `prod`); repository secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (an environment secret of the same name overrides them, for example to give `dev` its own account's keys) and `CLOUDFLARE_API_TOKEN`; repository variables `DOMAIN_NAME`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_ACCOUNT_ID`, `GITOPS_REPO_URL`, `ARGOCD_CHART_VERSION`, optionally `GH_ORG` (defaults to the repository owner); per-environment variables `FRONTEND_IMAGE`, `BACKEND_IMAGE`, `KONG_IMAGE`.
 
-### Running locally (optional)
+Static access keys are a stop-gap. The `global/iam` layer already creates GitHub OIDC roles; moving the workflows to them removes long-lived keys.
 
-Requires Terraform `1.17.2` (`.terraform-version`), plus tflint, checkov and shellcheck. Homebrew core ships only the old 1.5.7; use `brew install hashicorp/tap/terraform`.
+**ECS capacity per environment:** dev and prep run 100% Fargate Spot. In prod each service keeps one task on-demand (`base = 1`) and splits the rest 20% on-demand, 80% Spot (weights 1 and 4).
 
-```bash
-make check            # fmt + validate + tflint + checkov (what CI runs)
-make plan ENV=dev     # needs AWS credentials in your shell
-make apply ENV=dev
-pre-commit install    # run the same checks on every commit
-```
+## Cost targets (PRD s21)
 
-## Quality gates
+| Environment | Monthly |
+| --- | --- |
+| Production | about $1,075 at idle, about $1,205 with one Spot agent per region all month; budget $1,500 |
+| Prep | about $90 |
+| Dev | about $145 |
 
-- **Versions pinned:** Terraform `>= 1.17, < 2`, AWS provider `~> 6.73`, every GitHub Action pinned to a commit SHA, lock file with Linux and macOS hashes.
-- **tflint** (`.tflint.hcl`): the full `terraform` preset plus the AWS ruleset. Every variable and output has a type and description.
-- **checkov** (`.checkov.yaml`): 0 failures. Intentional exceptions are written **inline** next to the resource as `#checkov:skip=<ID>:<reason>` (for example, public subnets in the no-NAT design, Cloudflare in front for WAF and logs, AWS-managed KMS keys). Nothing is skipped globally.
-- **Hardening:** IMDSv2 required, EBS/ECR/SSM/log encryption, VPC flow logs, default SG with no rules, AZs allowlisted, ECR tags **immutable** with scan on push, and `"latest"` image tags rejected by validation.
+Always-on items to watch: the three k3s servers, NAT gateways, ALBs, the on-demand Fargate base. The PostgreSQL and Valkey nodes are costed in the data repository.
 
-## Changing sizes and types
+## Operations
 
-Everything is in `envs/<env>/terraform.tfvars`:
+Runbooks in [docs/runbooks](docs/runbooks): regional failover, k3s cluster loss, Fargate Spot shortage, Argo CD hub recovery, cross-region network failure, adding or removing a region. Data failover runbooks are in the data repository.
 
-- **Env-wide:** the `ecs_services.<svc>.*` and `k3s.*` blocks.
-- **One region only:** `regions["eu-west-3"].k3s.*` (counts and disk size, not instance types) / `.ecs_services.<svc>.*`. Fields you leave out inherit the env-wide value.
-- **Turn a region on or off:** `regions["us-east-2"].enabled`.
+| Scenario | Recovery |
+| --- | --- |
+| Regional failure | Users leave the region in about 5 minutes (Cloudflare health checks) |
+| k3s server loss | ASG replaces it; region back in about 15 minutes with state intact |
+| Spot shortage | On-demand base task keeps serving; fallback function switches the service to on-demand |
+| Argo CD hub loss | Other regions keep deploying; hub rebuilt in about an hour |
 
-Full list of fields with defaults: `live/variables.tf`.
+## Further reading
 
-## How autoscaling works
-
-**ECS:** target tracking at `cpu_target` (default 80%), between `min_count` and `max_count`.
-
-**k3s:** the chain is pod-driven, not node-CPU-driven:
-
-```
-Pod CPU > 80% of its request -> HPA adds pods -> pods don't fit (Pending)
-  -> cluster-autoscaler adds an agent node (50% Spot)
-Load drops -> HPA removes pods -> CA drains and removes the idle node (after scale_down_unneeded_time)
-```
-
-Each Helm chart you deploy needs an HPA and realistic CPU requests (metrics-server ships with k3s):
-
-```yaml
-resources:
-  requests: { cpu: 250m, memory: 256Mi }
-autoscaling:              # -> HorizontalPodAutoscaler
-  enabled: true
-  minReplicas: 1
-  maxReplicas: 10
-  targetCPUUtilizationPercentage: 80
-```
-
-Node labels for scheduling: `role=server|agent`, `lifecycle=on-demand|spot`, `topology.kubernetes.io/zone`. Pin anything that must not be interrupted with `nodeSelector: { lifecycle: on-demand }`.
-
-## Things to know
-
-- **kubectl access** (no inbound ports are open):
-  ```bash
-  ID=$(aws autoscaling describe-auto-scaling-groups --region ap-south-1 \
-        --auto-scaling-group-names xelta-prod-aps1-k3s-server \
-        --query 'AutoScalingGroups[0].Instances[0].InstanceId' --output text)
-  aws ssm start-session --region ap-south-1 --target $ID   # then: sudo cat /etc/rancher/k3s/k3s.yaml
-  aws ssm start-session --region ap-south-1 --target $ID \
-    --document-name AWS-StartPortForwardingSession --parameters portNumber=6443,localPortNumber=6443
-  ```
-- **Bootstrap log** on any node: `/var/log/k3s-bootstrap.log`.
-- **Replacing the server:** terminate the instance. The ASG launches a new one, which re-attaches the data volume, updates `server.<cluster>.k3s.internal`, and agents reconnect. The volume is AZ-bound, so the server always stays in the first AZ.
-- **ECR:** every enabled region gets its own repos (`ecr.repositories`), with no replication. Tags are **immutable**: service CI pushes a unique tag (release or git SHA) to every region's registry (`<account>.dkr.ecr.<region>.amazonaws.com/<repo>`), and you deploy it by setting `image_tag` in tfvars. Repo names are per account+region: if envs share an account, enable ECR in one env, or give each env a `repository_prefix` such as `"prep/"`. k3s nodes pull through the kubelet `ecr-credential-provider` (installed automatically).
-- **App secrets (ECS):** with `env_file = true` a service loads `s3://<name>-env-<account>/<service>.env` in each region (see `k8s/README.md`). Individual SSM parameters also work: `ecs_services.<svc>.secrets = { ENV = "/xelta/prod/..." }` (the execution role can read `/<project>/<env>/*`).
-- **App secrets (k3s):** a Kubernetes Secret `<app>-env` per app in namespace `apps` (see `k8s/README.md`).
-- **Fargate Spot is x86_64 only.** Validation stops you from combining Spot with ARM64. k3s nodes default to Graviton (`arm64`), so build multi-arch images for k3s services.
-- **HTTPS:** set `regions.<r>.certificate_arn` (ACM in that region, e.g. an imported Cloudflare origin cert). Without it the ALB serves HTTP only. To accept traffic only from Cloudflare, put Cloudflare's IP ranges in `ecs.alb_ingress_cidrs`.
-- **VPC flow logs:** on by default (rejected traffic, 14 days). Prod logs all traffic for 30 days (`network.flow_logs`).
-- **Off-hours (dev/prep):** `schedule.enabled = true` scales ECS services and both k3s ASGs to 0 at night. ASG crons use Unix syntax; ECS crons use AWS syntax (day 1 = Sunday).
-- **Pinned versions** (k3s 1.37 line): k3s `v1.37.2+k3s1`, cluster-autoscaler chart `9.60.0`, NTH chart `0.21.0`, ecr-credential-provider `v1.37.0`. Bump them together via the `k3s` tfvars block.
+- [docs/deployment-order.md](docs/deployment-order.md): apply order and first deployment
+- [docs/architecture-decisions.md](docs/architecture-decisions.md): where the build departs from the PRD, and open items
+- [docs/data-repository-contract.md](docs/data-repository-contract.md): what the database repository consumes and must provide

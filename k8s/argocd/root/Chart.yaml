@@ -1,5 +1,0 @@
-apiVersion: v2
-name: argocd-root
-description: App of apps for one region - the platform Application and an ApplicationSet with one Application per k8s/apps/<app>/values-<env>.yaml.
-type: application
-version: 0.1.0

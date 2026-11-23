@@ -1,60 +1,92 @@
-variable "name" {
-  description = "Resource name prefix, e.g. xelta-prod-aps1."
+# -----------------------------------------------------------------------------
+# modules/network/variables.tf
+# Input variable definitions for the Xelta network module.
+# -----------------------------------------------------------------------------
+
+variable "org" {
+  description = "Organisation slug used in all resource names (e.g. xelta)."
+  type        = string
+}
+
+variable "env" {
+  description = "Deployment environment (e.g. prod, staging, dev)."
   type        = string
 }
 
 variable "region" {
-  description = "AWS region (used for endpoint service names)."
+  description = "AWS region name (e.g. ap-south-1)."
   type        = string
 }
 
-variable "cidr" {
-  description = "VPC CIDR block (a /16 is expected)."
+variable "region_short" {
+  description = "Short region code used in resource names (e.g. aps1, eun1, use2)."
+  type        = string
+}
+
+variable "vpc_cidr" {
+  description = "IPv4 CIDR block for the VPC (e.g. 10.10.0.0/16)."
   type        = string
 }
 
 variable "az_count" {
-  description = "Number of availability zones to span (zones a, b, c are allowlisted)."
+  description = "Number of Availability Zones to spread subnets across."
   type        = number
-  default     = 2
-  validation {
-    condition     = var.az_count >= 1 && var.az_count <= 3
-    error_message = "az_count must be 1-3."
-  }
+  default     = 3
 }
 
-variable "nat_mode" {
-  description = "none = workloads in public subnets with public IPs and zero inbound SG rules (no NAT cost); single = one NAT GW; per_az = one NAT GW per AZ."
+variable "public_subnet_newbits" {
+  description = "Number of additional bits to extend the VPC CIDR prefix for public subnets (/24 when VPC is /16 → newbits=8)."
+  type        = number
+  default     = 8
+}
+
+variable "private_app_newbits" {
+  description = "Number of additional bits to extend the VPC CIDR prefix for private-app subnets (/22 when VPC is /16 → newbits=6)."
+  type        = number
+  default     = 6
+}
+
+variable "private_k8s_newbits" {
+  description = "Number of additional bits to extend the VPC CIDR prefix for private-k8s subnets (/22 when VPC is /16 → newbits=6)."
+  type        = number
+  default     = 6
+}
+
+variable "private_data_newbits" {
+  description = "Number of additional bits to extend the VPC CIDR prefix for private-data subnets (/24 when VPC is /16 → newbits=8)."
+  type        = number
+  default     = 8
+}
+
+variable "k3s_pod_cidr" {
+  description = "CIDR block reserved for k3s pod networking (must not overlap with any VPC subnet)."
   type        = string
-  default     = "none"
-  validation {
-    condition     = contains(["none", "single", "per_az"], var.nat_mode)
-    error_message = "nat_mode must be one of: none, single, per_az."
-  }
 }
 
-variable "enable_s3_endpoint" {
-  description = "Create a free S3 gateway endpoint."
+variable "k3s_service_cidr" {
+  description = "CIDR block reserved for k3s service networking (must not overlap with any VPC subnet)."
+  type        = string
+}
+
+variable "enable_flow_logs" {
+  description = "Whether to enable VPC Flow Logs to S3."
   type        = bool
   default     = true
 }
 
-variable "flow_logs" {
-  description = "VPC flow logs to CloudWatch Logs."
-  type = object({
-    enabled        = bool
-    traffic_type   = string
-    retention_days = number
-  })
-  default = { enabled = true, traffic_type = "REJECT", retention_days = 14 }
-  validation {
-    condition     = contains(["ACCEPT", "REJECT", "ALL"], var.flow_logs.traffic_type)
-    error_message = "flow_logs.traffic_type must be ACCEPT, REJECT or ALL."
-  }
+variable "flow_logs_retention_days" {
+  description = "Number of days after which flow-log objects in S3 are deleted by lifecycle rule."
+  type        = number
+  default     = 30
+}
+
+variable "kms_key_arn" {
+  description = "KMS key ARN used to server-side encrypt the VPC flow-logs S3 bucket."
+  type        = string
 }
 
 variable "tags" {
-  description = "Tags applied to resources in this module."
+  description = "Additional tags merged onto every resource created by this module."
   type        = map(string)
   default     = {}
 }

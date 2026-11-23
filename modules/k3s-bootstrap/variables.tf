@@ -1,0 +1,125 @@
+# -----------------------------------------------------------------------------
+# modules/k3s-bootstrap/variables.tf  (PRD s13, s19: "Argo CD install and root
+# Application only")
+#
+# The GitHub-hosted runners cannot reach the private API server, so bootstrap is
+# delivered through Systems Manager: manifests go to S3, an SSM association runs
+# on the server, and k3s' built-in manifest controller applies them. Terraform
+# holds no kubeconfig and no cluster credentials.
+# -----------------------------------------------------------------------------
+
+variable "org" {
+  type        = string
+  description = "Organisation short-name (e.g. xelta)."
+}
+
+variable "env" {
+  type        = string
+  description = "Deployment environment (dev | prep | prod)."
+}
+
+variable "region" {
+  type        = string
+  description = "Full AWS region name (e.g. us-east-2)."
+}
+
+variable "region_short" {
+  type        = string
+  description = "Short region identifier used in resource names (e.g. use2)."
+}
+
+variable "cluster_name" {
+  type        = string
+  description = "k3s cluster name; also the Argo CD cluster name."
+}
+
+variable "server_role_name" {
+  type        = string
+  description = "Name of the k3s server instance role; receives read access to the bootstrap bucket and Git credential secret."
+}
+
+variable "oidc_provider_arn" {
+  type        = string
+  description = "ARN of the cluster's IAM OIDC provider (from k3s-server)."
+}
+
+variable "oidc_issuer_url" {
+  type        = string
+  description = "Issuer URL of the cluster's service-account tokens (from k3s-server)."
+}
+
+variable "permissions_boundary_arn" {
+  type        = string
+  description = "Permission boundary for the add-on roles."
+}
+
+variable "kms_key_arn" {
+  type        = string
+  description = "Regional data KMS key (bootstrap bucket)."
+}
+
+variable "secrets_kms_key_arn" {
+  type        = string
+  description = "KMS key that encrypts Secrets Manager secrets; add-on roles that read secrets may decrypt with it."
+}
+
+variable "git_repo_url" {
+  type        = string
+  description = "HTTPS URL of the GitOps repository Argo CD reconciles."
+}
+
+variable "git_revision" {
+  type        = string
+  description = "Branch or tag the root Application tracks."
+  default     = "main"
+}
+
+variable "git_credentials_secret_arn" {
+  type        = string
+  description = "Secrets Manager secret with a read-only GitHub App or deploy key (JSON: {\"username\":..., \"password\":...} or {\"sshPrivateKey\":...}). Empty value is allowed for public repositories."
+}
+
+variable "argocd_chart_version" {
+  type        = string
+  description = "Pinned argo-cd Helm chart version."
+}
+
+variable "argocd_image_registry" {
+  type        = string
+  description = "Regional ECR mirror host that serves the Argo CD images through pull-through cache (e.g. <acct>.dkr.ecr.<region>.amazonaws.com/mirror/quay). Empty uses upstream defaults."
+  default     = ""
+}
+
+variable "argocd_admin_enabled" {
+  type        = bool
+  description = "Keep the local admin account. Set false once OIDC single sign-on works (PRD s13)."
+  default     = true
+}
+
+variable "argocd_oidc_issuer" {
+  type        = string
+  description = "OIDC issuer URL of the identity provider for Argo CD single sign-on. Empty leaves SSO unconfigured."
+  default     = ""
+}
+
+variable "is_hub" {
+  type        = bool
+  description = "True for the ap-south-1 hub. Adds the hub label that its ApplicationSet selects on."
+  default     = false
+}
+
+variable "addon_roles" {
+  type = map(object({
+    namespace       = string
+    service_account = string
+    policy_json     = string
+  }))
+  description = "IRSA roles for cluster add-ons, keyed by add-on name (cloud-controller-manager, ebs-csi, cluster-autoscaler, node-termination-handler, external-secrets, ...). Policies are supplied by the caller so each stays least-privilege."
+  default     = {}
+}
+
+variable "tags" {
+  type        = map(string)
+  description = "Additional tags merged onto every resource."
+  default     = {}
+}
