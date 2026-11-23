@@ -1,0 +1,66 @@
+name: Ops status
+
+# Read-only snapshot of a region's k3s and ECS state, for checking a deploy:
+# instances in the k3s auto scaling groups, the server's boot log tail, SSM
+# reachability and ECS service counts.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        required: true
+        options: [dev, prep, prod]
+      region:
+        description: AWS region
+        type: choice
+        default: ap-south-1
+        options: [ap-south-1, eu-north-1, us-east-2]
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      ENV: ${{ inputs.environment }}
+      REGION: ${{ inputs.region }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ inputs.region }}
+
+      - name: k3s auto scaling groups
+        run: |
+          aws autoscaling describe-auto-scaling-groups --region "$REGION" \
+            --query "AutoScalingGroups[?starts_with(AutoScalingGroupName, 'xelta-${ENV}-')].{name:AutoScalingGroupName,desired:DesiredCapacity,instances:Instances[].[InstanceId,LifecycleState,HealthStatus]}" \
+            --output json
+
+      - name: Server instance, boot log and SSM
+        run: |
+          id=$(aws ec2 describe-instances --region "$REGION" \
+            --filters "Name=tag:Component,Values=k3s-server" "Name=tag:Environment,Values=$ENV" "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+            --query 'Reservations[].Instances[].InstanceId' --output text)
+          echo "server instance: ${id:-none}"
+          [ -n "$id" ] || exit 0
+          aws ec2 describe-instances --region "$REGION" --instance-ids $id \
+            --query 'Reservations[].Instances[].[State.Name,PrivateIpAddress,LaunchTime,NetworkInterfaces[0].PrivateIpAddresses[].PrivateIpAddress]' --output json
+          echo "--- console output (tail)"
+          aws ec2 get-console-output --region "$REGION" --instance-id $id --latest --output text 2>/dev/null | tail -n 60 || true
+          echo "--- SSM"
+          aws ssm describe-instance-information --region "$REGION" \
+            --filters "Key=InstanceIds,Values=$id" --query 'InstanceInformationList[].[PingStatus,PlatformName]' --output json
+
+      - name: ECS services
+        run: |
+          for c in $(aws ecs list-clusters --region "$REGION" --query 'clusterArns[]' --output text); do
+            case "$c" in *"xelta-${ENV}-"*) ;; *) continue ;; esac
+            echo "cluster $c"
+            aws ecs describe-services --region "$REGION" --cluster "$c" \
+              --services $(aws ecs list-services --region "$REGION" --cluster "$c" --query 'serviceArns[]' --output text) \
+              --query 'services[].[serviceName,desiredCount,runningCount,deployments[0].rolloutState]' --output text 2>/dev/null || true
+          done
