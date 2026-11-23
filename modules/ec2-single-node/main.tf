@@ -1,11 +1,12 @@
 # -----------------------------------------------------------------------------
 # modules/ec2-single-node/main.tf
 #
-# Why the fixed address is a secondary IP in the launch template rather than a
-# separately attached network interface: an ASG cannot launch with a pre-existing
-# ENI, and a second interface needs policy routing for replies. A fixed IP on the
-# primary interface survives replacement (the group terminates before it
-# launches, so the address is free) and needs no extra OS configuration.
+# Why the fixed address is claimed at boot as a secondary IP of the primary
+# interface: an ASG launch template cannot carry a private IP ("Auto Scaling does
+# not support Private IP addresses") or a pre-existing ENI, and a second interface
+# needs policy routing for replies. The boot script calls AssignPrivateIpAddresses
+# with reassignment on the instance's own ENI, so a replacement instance takes the
+# address over from its predecessor and replies leave through the same interface.
 # -----------------------------------------------------------------------------
 
 data "aws_caller_identity" "current" {}
@@ -117,6 +118,19 @@ data "aws_iam_policy_document" "attach" {
   }
 
   statement {
+    sid       = "ClaimFixedPrivateIp"
+    effect    = "Allow"
+    actions   = ["ec2:AssignPrivateIpAddresses"]
+    resources = ["arn:${local.partition}:ec2:${var.region}:${local.account_id}:network-interface/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Component"
+      values   = [var.component]
+    }
+  }
+
+  statement {
     sid       = "UseVolumeKey"
     effect    = "Allow"
     actions   = ["kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKeyWithoutPlaintext"]
@@ -165,7 +179,6 @@ resource "aws_launch_template" "this" {
     delete_on_termination       = true
     security_groups             = var.security_group_ids
     subnet_id                   = var.subnet_id
-    ipv4_addresses              = [var.fixed_private_ip]
   }
 
   block_device_mappings {
@@ -196,6 +209,7 @@ resource "aws_launch_template" "this" {
     volume_id        = aws_ebs_volume.data.id
     mount_path       = var.data_mount_path
     component_script = var.user_data
+    fixed_ip         = var.fixed_private_ip
   }))
 
   tag_specifications {
@@ -206,6 +220,12 @@ resource "aws_launch_template" "this" {
   tag_specifications {
     resource_type = "volume"
     tags          = merge(local.base_tags, { Name = "${local.name}-root" })
+  }
+
+  # The boot script may re-assign the fixed IP only on interfaces carrying this tag.
+  tag_specifications {
+    resource_type = "network-interface"
+    tags          = merge(local.base_tags, { Name = "${local.name}-eni" })
   }
 
   update_default_version = true

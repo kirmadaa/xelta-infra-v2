@@ -9,6 +9,41 @@ imds() { curl -sS -H "X-aws-ec2-metadata-token: $TOKEN" "http://169.254.169.254/
 
 INSTANCE_ID=$(imds instance-id)
 REGION="${region}"
+FIXED_IP="${fixed_ip}"
+
+# ---- fixed private IP ------------------------------------------------------
+# Claim the address on this instance's primary interface (taking it over from the
+# previous instance if it is still registered there) and keep it across reboots.
+MAC=$(imds mac)
+ENI_ID=$(imds "network/interfaces/macs/$MAC/interface-id")
+aws ec2 assign-private-ip-addresses --region "$REGION" --network-interface-id "$ENI_ID" \
+  --private-ip-addresses "$FIXED_IP" --allow-reassignment
+
+cat > /usr/local/sbin/fixed-ip.sh <<SCRIPT
+#!/bin/bash
+DEV=\$(ip -o -4 route show to default | awk '{print \$5}' | head -1)
+ip -4 addr show dev "\$DEV" | grep -q "$FIXED_IP/" || ip addr add "$FIXED_IP/32" dev "\$DEV"
+SCRIPT
+chmod 755 /usr/local/sbin/fixed-ip.sh
+cat > /etc/systemd/system/fixed-ip.service <<UNIT
+[Unit]
+Description=Configure the fixed private IP on the primary interface
+After=network-online.target
+Wants=network-online.target
+Before=k3s.service k3s-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/fixed-ip.sh
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now fixed-ip.service
+for i in $(seq 1 30); do ip -4 addr | grep -q "$FIXED_IP/" && break; sleep 1; done
+ip -4 addr | grep -q "$FIXED_IP/" || { echo "fixed IP $FIXED_IP not configured" >&2; exit 1; }
 VOLUME_ID="${volume_id}"
 MOUNT="${mount_path}"
 BY_ID="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$${VOLUME_ID//-/}"

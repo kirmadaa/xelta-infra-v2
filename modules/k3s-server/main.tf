@@ -279,6 +279,14 @@ resource "aws_iam_openid_connect_provider" "cluster" {
   url            = local.oidc_issuer_url
   client_id_list = ["sts.amazonaws.com"]
 
+  # IAM fetches the discovery document when the provider is created, so the
+  # distribution must be deployed and the document readable first.
+  depends_on = [
+    aws_cloudfront_distribution.oidc,
+    aws_s3_bucket_policy.oidc,
+    aws_s3_object.discovery,
+  ]
+
   tags = merge(local.base_tags, { Name = "${local.name_prefix}-k3s-oidc" })
 }
 
