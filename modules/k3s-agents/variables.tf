@@ -69,6 +69,11 @@ variable "kms_key_arn" {
   description = "Regional data KMS key (agent EBS volumes, join-token secret)."
 }
 
+variable "secrets_kms_key_arn" {
+  type        = string
+  description = "KMS key that encrypts the join-token secret (the regional secrets key)."
+}
+
 variable "logs_kms_key_arn" {
   type        = string
   description = "Regional logs KMS key for the Lambda log group."

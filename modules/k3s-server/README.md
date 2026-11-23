@@ -27,6 +27,7 @@ module "k3s_server" {
 | `fixed_private_ip` | Fixed private IP of the server inside subnet_id. Kong, agents and the hub address it. | `string` | **required** |
 | `security_group_ids` | Security group IDs attached to the server (k3s-server group). | `list(string)` | **required** |
 | `permissions_boundary_arn` | Permission boundary for the server role. | `string` | **required** |
+| `secrets_kms_key_arn` | KMS key that encrypts the join-token secret (the regional secrets key). | `string` | **required** |
 | `kms_key_arn` | Regional data KMS key (EBS volumes, etcd snapshot bucket). | `string` | **required** |
 | `data_volume_size` | Size in GiB of the persistent volume mounted at /var/lib/rancher (etcd, images, local state). | `number` | `100` |
 | `k3s_version` | Pinned k3s release (e.g. v1.31.4+k3s1). Upgrades roll dev, prep, then one production region at a time. | `string` | **required** |

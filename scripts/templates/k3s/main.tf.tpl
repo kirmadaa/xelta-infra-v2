@@ -124,6 +124,7 @@ module "k3s_server" {
 
   permissions_boundary_arn = local.permissions_boundary_arn
   kms_key_arn              = local.kms_data_arn
+  secrets_kms_key_arn      = local.kms_secrets
   data_volume_size         = local.data_volume_size
 
   k3s_version  = var.k3s_version
@@ -171,6 +172,7 @@ module "k3s_agents" {
   max_size              = local.agent_max_size
 
   kms_key_arn              = local.kms_data_arn
+  secrets_kms_key_arn      = local.kms_secrets
   logs_kms_key_arn         = local.kms_logs_arn
   permissions_boundary_arn = local.permissions_boundary_arn
 

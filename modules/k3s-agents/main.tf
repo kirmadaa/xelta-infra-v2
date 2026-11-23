@@ -64,7 +64,7 @@ data "aws_iam_policy_document" "agent" {
     sid       = "DecryptJoinToken"
     effect    = "Allow"
     actions   = ["kms:Decrypt"]
-    resources = [var.kms_key_arn]
+    resources = [var.kms_key_arn, var.secrets_kms_key_arn]
   }
 
   statement {

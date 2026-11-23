@@ -60,6 +60,11 @@ variable "permissions_boundary_arn" {
   description = "Permission boundary for the server role."
 }
 
+variable "secrets_kms_key_arn" {
+  type        = string
+  description = "KMS key that encrypts the join-token secret (the regional secrets key)."
+}
+
 variable "kms_key_arn" {
   type        = string
   description = "Regional data KMS key (EBS volumes, etcd snapshot bucket)."

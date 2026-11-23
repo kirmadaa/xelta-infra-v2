@@ -30,6 +30,7 @@ module "k3s_agents" {
 | `instance_types` | Arm64 instance types of the same shape offered to the Spot allocator (PRD: r8g, r7g, r6g at xlarge). | `list(string)` | `["r8g.xlarge", "r7g.xlarge", "r6g.xlarge"]` |
 | `k3s_version` | k3s release installed on agents; must match the server. | `string` | **required** |
 | `kms_key_arn` | Regional data KMS key (agent EBS volumes, join-token secret). | `string` | **required** |
+| `secrets_kms_key_arn` | KMS key that encrypts the join-token secret (the regional secrets key). | `string` | **required** |
 | `logs_kms_key_arn` | Regional logs KMS key for the Lambda log group. | `string` | **required** |
 | `permissions_boundary_arn` | Permission boundary for the agent role and Lambda role. | `string` | **required** |
 | `min_size` | Minimum agents. Zero at idle (PRD AC-6). | `number` | `0` |

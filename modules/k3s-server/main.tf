@@ -316,6 +316,13 @@ data "aws_iam_policy_document" "server" {
   }
 
   statement {
+    sid       = "JoinTokenKey"
+    effect    = "Allow"
+    actions   = ["kms:GenerateDataKey", "kms:Decrypt", "kms:DescribeKey"]
+    resources = [var.secrets_kms_key_arn]
+  }
+
+  statement {
     sid       = "JoinToken"
     effect    = "Allow"
     actions   = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue", "secretsmanager:DescribeSecret"]
