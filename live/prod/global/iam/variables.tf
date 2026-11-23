@@ -5,6 +5,12 @@ variable "github_org" {
   type        = string
 }
 
+variable "create_github_oidc_provider" {
+  description = "Create the account's GitHub OIDC provider. AWS allows one per account: set false when it already exists (the roles then reference the existing provider by ARN)."
+  type        = bool
+  default     = true
+}
+
 variable "github_repo" {
   description = "GitHub repository whose workflows may assume the CI roles."
   type        = string

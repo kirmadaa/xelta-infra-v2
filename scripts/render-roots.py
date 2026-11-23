@@ -116,7 +116,7 @@ STATE_BUCKETS = {
     "prep": ["aps1"],
     "dev": ["global", "aps1"],
 }
-GH_ENVIRONMENTS = {"prod": ["production", "prep"], "dev": ["dev"]}
+GH_ENVIRONMENTS = {"prod": ["prod", "prep"], "dev": ["dev"]}
 
 
 def provider_block(alias: str | None, region: str, env: str, component: str) -> str:

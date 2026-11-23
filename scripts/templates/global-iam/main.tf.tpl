@@ -29,6 +29,8 @@ module "iam_baseline" {
   region_short = "global"
 
   github_org  = var.github_org
+
+  create_oidc_provider = var.create_github_oidc_provider
   github_repo = var.github_repo
 
   # Apply and deploy roles are assumable only from these GitHub environments, so
