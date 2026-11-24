@@ -30,7 +30,9 @@ output "gitops_credentials_secret_arn" {
   value       = module.secrets.secret_arns["gitops-repo-credentials"]
 }
 
+# @@IF jump_host
 output "jump_host_instance_id" {
   description = "Jump host instance ID for `aws ssm start-session` (see docs/runbooks/access-k3s.md)."
   value       = module.jump_host.instance_id
 }
+# @@END

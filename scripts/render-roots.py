@@ -236,6 +236,15 @@ def targets():
     for env, cfg in ENVS.items():
         for region in cfg["regions"]:
             for layer, template, flags in cfg["layers"]:
+                flags = set(flags)
+                if layer == "k3s":
+                    # One jump host per peered group: the production hub (it reaches the
+                    # other two regions over peering) and dev (its own VPC). Prep shares
+                    # the production VPC and uses the hub's host.
+                    if env == "dev" or (env == "prod" and region == "ap-south-1"):
+                        flags.add("jump_host")
+                    elif env == "prep":
+                        flags.add("jump_remote")
                 yield env, region, layer, template, flags
 
 

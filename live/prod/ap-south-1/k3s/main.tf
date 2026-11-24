@@ -143,7 +143,9 @@ module "k3s_server" {
 }
 
 # Operator entry point: a Systems Manager-only instance that can reach the k3s
-# API. Reach the cluster with a port forward (see docs/runbooks/access-k3s.md).
+# API here and, over VPC peering, in the other regions of this environment (their
+# server groups already accept the API from peered ranges). One host serves the
+# whole peered group; see docs/runbooks/access-k3s.md.
 module "jump_host" {
   source = "../../../../modules/jump-host"
 
@@ -167,6 +169,18 @@ resource "aws_vpc_security_group_ingress_rule" "k3s_api_from_jump" {
   from_port                    = 6443
   to_port                      = 6443
   referenced_security_group_id = module.jump_host.security_group_id
+}
+
+resource "aws_ssm_parameter" "jump_host" {
+  for_each = {
+    jump_host_instance_id       = module.jump_host.instance_id
+    jump_host_security_group_id = module.jump_host.security_group_id
+  }
+
+  name  = "/platform/tf/${local.env}/${local.region}/k3s/${each.key}"
+  type  = "String"
+  value = each.value
+  tags  = local.tags
 }
 
 # Kong reaches Traefik on the k3s server through k3s.<zone>.
