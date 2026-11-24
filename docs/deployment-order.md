@@ -15,7 +15,6 @@ Out of scope here: PostgreSQL and Valkey (the `data` layer, backups, failover ru
    ecs x3           ALB, ECS cluster, frontend, backend, Kong    (needs 3, 4; independent of k3s)
 6  k3s-bootstrap x3 Argo CD + root Application, add-on IRSA roles (needs k3s)
 7  observability x3 Loki/Tempo storage, alerts, Spot fallback    (needs ecs, k3s)
-8  global/cloudflare monitors, pools, load balancers             (needs the three ALBs from ecs)
 ```
 
 Prep and dev follow the same order inside their own trees. Prep lives in the production account and reuses the production VPC, NAT gateway, ALB and KMS keys, so its `network` layer only adds subnets and security groups and **needs production's `network` and `ecs` layers to exist first**. Dev is a self-contained stack in its own account.
@@ -27,8 +26,8 @@ Prep and dev follow the same order inside their own trees. Prep lives in the pro
 | Two AWS accounts: production (also holds prep) and dev | PRD "Confirmed on 16 November" |
 | State buckets | `scripts/bootstrap-state.sh prod` then `dev` |
 | GitHub environments `dev`, `prep`, `prod` with required reviewers (two for prod) | repository settings |
-| Repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (stop-gap until the workflows move to the OIDC roles from `global/iam`) and `CLOUDFLARE_API_TOKEN` | already set for the AWS keys |
-| Repository variables `GH_ORG` (optional), `DOMAIN_NAME`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_ACCOUNT_ID`, `GITOPS_REPO_URL`, `ARGOCD_CHART_VERSION`, and per environment `FRONTEND_IMAGE`, `BACKEND_IMAGE`, `KONG_IMAGE` (digests) | see README |
+| Repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (stop-gap until the workflows move to the OIDC roles from `global/iam`) | already set |
+| Repository variables `GH_ORG` (optional), `DOMAIN_NAME`, `GITOPS_REPO_URL`, `ARGOCD_CHART_VERSION`, and per environment `FRONTEND_IMAGE`, `BACKEND_IMAGE`, `KONG_IMAGE` (digests) | see README |
 | A built Kong OSS 3.9.x image in `platform/kong`, and frontend and backend images in `apps/` | the build pipeline pushes to us-east-2 and waits for replication |
 | Node AMI (arm64) from the monthly image pipeline; until it exists the `k3s` roots fall back to public Amazon Linux 2023 arm64 | `var.ami_id` |
 
@@ -43,16 +42,16 @@ The first pass is run from a workstation or a one-off pipeline because later ste
 5. `live/prod/*/k3s`, and `live/prod/*/ecs`. Before `ecs`: mirror the aws-cli image through the pull-through cache (`docker pull <acct>.dkr.ecr.<region>.amazonaws.com/mirror/ecr-public/aws-cli/aws-cli:<tag>` once per region), push the Kong image to `platform/kong`, and pass the image digests.
 6. Populate the GitOps credential secret printed by the `k3s` layer (`gitops-repo-credentials`), then `live/prod/*/k3s-bootstrap`. The bootstrap runs on the server through Systems Manager; follow it with `aws ssm list-command-invocations`.
 7. `live/prod/*/observability`.
-8. `live/prod/global/cloudflare` last: it is what sends users to the new regions.
+8. In Cloudflare, by hand: add the proxied app and API records (or a load balancer) pointing at each regional ALB DNS name. This repository does not manage Cloudflare.
 
 Then, for prep and dev, apply `network`, `k3s`, `ecs`, `k3s-bootstrap` in that order.
 
 ## Order-sensitive facts
 
 - `connectivity` fails with `ParameterNotFound` until all three `network` layers have published.
-- The `ecs` layer waits for ACM validation: the Cloudflare zone must be reachable with `CLOUDFLARE_API_TOKEN`.
+- The `ecs` layer waits up to 45 minutes for ACM validation. Terraform does not touch DNS: when the apply starts waiting, copy the validation CNAME from the ACM console (or `aws acm describe-certificate`) into the Cloudflare zone once, DNS only (grey cloud). The record is the same in every region.
 - `k3s-bootstrap` applies the Argo CD manifests through k3s' manifest controller. The `Application` resource is accepted once the Argo CD CRDs exist, usually within five minutes of the HelmChart being applied.
-- `observability` needs the `ecs` and `k3s` outputs; `global/cloudflare` needs every regional `ecs`.
+- `observability` needs the `ecs` and `k3s` outputs.
 
 ## Destroy order
 

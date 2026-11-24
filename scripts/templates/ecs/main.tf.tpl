@@ -97,8 +97,8 @@ locals {
 }
 
 # ---------------------------------------------------------------------------
-# ACM certificate covering both hostnames, validated through Cloudflare DNS.
-# The validation record is identical in every region, hence allow_overwrite.
+# ACM certificate covering both hostnames, validated by a DNS record that an
+# operator adds to the Cloudflare zone by hand.
 # ---------------------------------------------------------------------------
 
 resource "aws_acm_certificate" "public" {
@@ -113,28 +113,15 @@ resource "aws_acm_certificate" "public" {
   tags = merge(local.tags, { Name = "${local.name_prefix}-acm-public" })
 }
 
-resource "cloudflare_record" "acm_validation" {
-  for_each = {
-    for o in aws_acm_certificate.public.domain_validation_options : o.domain_name => {
-      name  = o.resource_record_name
-      type  = o.resource_record_type
-      value = o.resource_record_value
-    }
-  }
-
-  zone_id         = var.cloudflare_zone_id
-  name            = trimsuffix(each.value.name, ".")
-  type            = each.value.type
-  content         = trimsuffix(each.value.value, ".")
-  ttl             = 60
-  proxied         = false
-  allow_overwrite = true
-  comment         = "ACM validation (${local.region}); managed by Terraform"
-}
-
+# Terraform does not touch DNS. After the certificate is created, add the CNAME
+# shown in the ACM console (or `aws acm describe-certificate`) to the Cloudflare
+# zone once; the apply waits for it. The record is the same in every region.
 resource "aws_acm_certificate_validation" "public" {
-  certificate_arn         = aws_acm_certificate.public.arn
-  validation_record_fqdns = [for r in cloudflare_record.acm_validation : r.hostname]
+  certificate_arn = aws_acm_certificate.public.arn
+
+  timeouts {
+    create = "45m"
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -278,18 +265,6 @@ resource "aws_lb" "public" {
   depends_on = [aws_s3_bucket_policy.alb_logs]
 }
 
-# Authenticated Origin Pulls: when a CA bundle key is supplied, the listener
-# verifies Cloudflare's client certificate (PRD s16 "Origin protection").
-resource "aws_lb_trust_store" "cloudflare" {
-  count = var.origin_mtls_ca_bundle_key == null ? 0 : 1
-
-  name                             = "${local.name_prefix}-cloudflare-ca"
-  ca_certificates_bundle_s3_bucket = module.ecs_cluster.env_bucket_name
-  ca_certificates_bundle_s3_key    = var.origin_mtls_ca_bundle_key
-
-  tags = local.tags
-}
-
 resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.public.arn
   port              = 443
@@ -305,14 +280,6 @@ resource "aws_lb_listener" "https" {
       content_type = "text/plain"
       message_body = "Forbidden"
       status_code  = "403"
-    }
-  }
-
-  dynamic "mutual_authentication" {
-    for_each = aws_lb_trust_store.cloudflare
-    content {
-      mode            = "verify"
-      trust_store_arn = mutual_authentication.value.arn
     }
   }
 }

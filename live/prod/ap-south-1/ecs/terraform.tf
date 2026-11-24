@@ -7,10 +7,6 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 5.82"
     }
-    cloudflare = {
-      source  = "cloudflare/cloudflare"
-      version = "~> 4.52"
-    }
   }
 
   backend "s3" {
@@ -38,7 +34,3 @@ provider "aws" {
     }
   }
 }
-
-# The API token is read from CLOUDFLARE_API_TOKEN. This layer only writes the ACM
-# validation records.
-provider "cloudflare" {}

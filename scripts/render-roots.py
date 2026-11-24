@@ -102,8 +102,6 @@ GLOBAL_ROOTS = [
     ("prod", "global/security", "global-security", "us-east-2",
      {"aps1": "ap-south-1", "eun1": "eu-north-1", "use2": "us-east-2"}, False),
     ("prod", "global/ecr", "global-ecr", "us-east-2", {"aps1": "ap-south-1", "eun1": "eu-north-1"}, False),
-    ("prod", "global/cloudflare", "global-cloudflare", "us-east-2",
-     {"aps1": "ap-south-1", "eun1": "eu-north-1", "use2": "us-east-2"}, True),
     ("prod", "connectivity", "connectivity", "ap-south-1",
      {"aps1": "ap-south-1", "eun1": "eu-north-1", "use2": "us-east-2"}, False),
     ("dev", "global/iam", "global-iam", "us-east-2", {}, False),
@@ -144,10 +142,6 @@ def values(env: str, region: str, layer: str, template: str) -> dict[str, str]:
     if env == "dev":
         vpc, pod, svc, remote = DEV_VPC, DEV_POD, DEV_SVC, []
     extra, extra_cfg = "", ""
-    if template == "ecs":
-        extra = '    cloudflare = {\n      source  = "cloudflare/cloudflare"\n      version = "~> 4.52"\n    }\n'
-        extra_cfg = ('\n# The API token is read from CLOUDFLARE_API_TOKEN. This layer only writes the ACM\n'
-                     '# validation records.\nprovider "cloudflare" {}\n')
     v = {
         "ENV": env, "REGION": region, "SHORT": r["short"], "LAYER": layer, "TEMPLATE": template,
         "STATE_BUCKET": f"xelta-{env}-{r['short']}-tfstate",
@@ -224,9 +218,6 @@ def render_global(env, path, template, default_region, aliases, cloudflare):
     for alias, region in aliases.items():
         providers += "\n" + provider_block(alias, region, env, component)
     extra = ""
-    if cloudflare:
-        extra = '    cloudflare = {\n      source  = "cloudflare/cloudflare"\n      version = "~> 4.52"\n    }\n'
-        providers += '\n# The API token is read from CLOUDFLARE_API_TOKEN.\nprovider "cloudflare" {}\n'
     vals = {
         "ENV": env, "PATH": path, "TEMPLATE": template, "PROVIDERS": providers.rstrip("\n"),
         "EXTRA_PROVIDERS": extra,

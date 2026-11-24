@@ -5,11 +5,6 @@ variable "domain_name" {
   type        = string
 }
 
-variable "cloudflare_zone_id" {
-  description = "Cloudflare zone ID of the public domain; ACM validation records are created there."
-  type        = string
-}
-
 variable "frontend_image" {
   description = "Frontend image pinned by digest. Only the first apply uses it: later releases are rolled by the deployment pipeline."
   type        = string

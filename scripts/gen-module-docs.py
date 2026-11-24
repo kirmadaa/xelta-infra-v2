@@ -36,7 +36,7 @@ PURPOSE = {
     "secrets": ("Secrets Manager containers encrypted with the regional key. Values are never set by Terraform.", "PRD s15, s19"),
     "observability-infra": ("Loki and Tempo buckets, IRSA roles for the observability add-ons, the alert topic and the CloudWatch alarms that keep working when the k3s server is down.", "PRD s18"),
     "dr-automation": ("The Lambda that switches an ECS service to on-demand Fargate when Spot capacity cannot place tasks.", "PRD s7, s20"),
-    "cloudflare-lb": ("Health monitor, three regional pools, the proxied app and API load balancers, TLS settings, managed WAF and an optional login rate limit.", "PRD s16"),
+    "jump-host": ("A private, Systems Manager-only instance for reaching the k3s API and nodes: no public address, no key pair, no inbound rule.", "PRD s15"),
     "security-baseline": ("Multi-region CloudTrail into an Object Lock archive bucket, GuardDuty and Security Hub in three regions with aggregation in ap-south-1, a cost-limited AWS Config and account guardrails. Needs provider aliases `aws.aps1`, `aws.eun1`, `aws.use2`.", "PRD s15, s25"),
     "shared-vpc-subnets": ("Private subnets, a route table to an existing NAT gateway and an S3 endpoint inside another environment's VPC (prep inside production's).", "PRD s6, s21"),
 }

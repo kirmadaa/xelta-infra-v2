@@ -18,7 +18,7 @@ The PRD is the source of truth. This page records where the build had to make a 
 | D3 | Alarm on running tasks below desired for 10 minutes flips a service to on-demand | EventBridge on `SERVICE_TASK_PLACEMENT_FAILURE` triggers a Lambda that checks running against desired | The running-count metric exists only with Container Insights, which the PRD leaves off because it bills per metric. |
 | D4 | k3s server holds "a network interface with a fixed private IP" | Fixed secondary IP in the launch template of a terminate-before-launch ASG | An ASG cannot launch with a pre-existing ENI, and a second interface needs policy routing. Same guarantee: the address and the data volume survive replacement. |
 | D5 | Argo CD installed by `k3s-bootstrap` | Delivered through Systems Manager and k3s' manifest controller | GitHub-hosted runners cannot reach a private API server; Terraform therefore holds no kubeconfig. |
-| D6 | Authenticated Origin Pulls with a zone certificate | ALB trust store is created when `origin_mtls_ca_bundle_key` is set; the certificate upload to Cloudflare is not in Terraform | The private key would otherwise land in state. CI uploads it. |
+| D6 | Authenticated Origin Pulls with a zone certificate | Dropped. The ALB accepts only Cloudflare's published IP ranges (managed prefix list, refreshed weekly) | Decision of the platform owner: nothing else of Cloudflare is managed from this repository. Cloudflare DNS, load balancing and WAF are set up by hand. |
 | D7 | `ecs` layer depends on the k3s server IP | Kong uses a private DNS name (`k3s.<zone>`) | Lets `ecs` apply in parallel with `k3s` (PRD s27 says phases can run in parallel). |
 | D8 | Hostnames identical in every region for data | Per-region private zone labels | See the data contract. |
 | D9 | CI uses `plan` stored on the PR | Plan is re-run immediately before apply and that file is applied | A stored plan from the PR is stale by merge time. The reviewers approve the PR plan; the apply plan is the one that runs. |
@@ -28,7 +28,7 @@ The PRD is the source of truth. This page records where the build had to make a 
 
 | Topic | Choice |
 | --- | --- |
-| Cloudflare provider | v4 line (`~> 4.52`); v5 changes every resource schema. |
+| ACM validation | Terraform creates the certificate and waits for it; the one validation CNAME is added to Cloudflare by hand. |
 | Prep subnets | `10.10.64.0/24` to `10.10.67.0/24` (two AZs); production tiers occupy `10.10.0.0` to `10.10.34.255`. |
 | OIDC issuer for IRSA | Private S3 bucket behind CloudFront (origin access control), CloudFront default certificate. |
 | Object Lock | `GOVERNANCE` by default; switching the audit bucket to `COMPLIANCE` is irreversible and waits for counsel's sign-off (open item O2). |

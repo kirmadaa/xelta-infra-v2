@@ -8,7 +8,7 @@ Multi-region hybrid ECS + k3s platform on AWS, built from the PRD *Multi-Region 
 
 | Layer | Technology | Where |
 | --- | --- | --- |
-| Edge | Cloudflare load balancing, WAF, TLS Full (strict), origin lock-down | `live/prod/global/cloudflare` |
+| Edge | Cloudflare (DNS, load balancing, WAF) is configured by hand in Cloudflare; this repository only restricts the ALB to Cloudflare's published IP ranges | `security-groups` module, `scripts/update-cloudflare-ips.sh` |
 | Entry | Public ALB restricted to Cloudflare; host rules for the app and API hostnames | `ecs` layer, per region |
 | Core services | ECS on Fargate: one on-demand task per service, then 20% on-demand and 80% Spot. Frontend, backend, Kong OSS (DB-less) | `ecs` layer |
 | Long-tail services | k3s on one r8g.xlarge server (control plane and workloads), Spot agents from zero, Traefik as internal ingress | `k3s` layer |
@@ -24,7 +24,7 @@ Multi-region hybrid ECS + k3s platform on AWS, built from the PRD *Multi-Region 
 modules/                 21 reusable modules, each with main/variables/outputs/versions and a generated README
 live/
   prod/
-    global/{iam,security,ecr,cloudflare}/
+    global/{iam,security,ecr}/
     connectivity/
     {ap-south-1,eu-north-1,us-east-2}/{network,k3s,ecs,k3s-bootstrap,observability}/
   prep/ap-south-1/{network,k3s,ecs,k3s-bootstrap}/     production account, shares VPC, NAT and ALB
@@ -66,9 +66,9 @@ One root holds one layer; one state file per environment, region and layer. The 
 | `deploy` | manual | Choose `dev`, `prep` or `prod`, then plan or apply, optionally narrowed to a region and a layer. Roots run one at a time in layer order; the GitHub environment of that name gates the run |
 | `bootstrap-state` | manual, once per account | Creates the Terraform state buckets (dry run by default) |
 | `drift-detection` | nightly | `plan -detailed-exitcode` on every root; opens or updates a `drift` issue |
-| `cloudflare-ip-refresh` | weekly | Updates the Cloudflare managed prefix lists |
+| `cloudflare-ip-refresh` | weekly | Updates the managed prefix list of Cloudflare ranges that the ALB allows (no Cloudflare account access needed) |
 
-GitHub configuration (also in [docs/deployment-order.md](docs/deployment-order.md)): environments `dev`, `prep`, `prod` (put required reviewers on `prod`); repository secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (an environment secret of the same name overrides them, for example to give `dev` its own account's keys) and `CLOUDFLARE_API_TOKEN`; repository variables `DOMAIN_NAME`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_ACCOUNT_ID`, `GITOPS_REPO_URL`, `ARGOCD_CHART_VERSION`, optionally `GH_ORG` (defaults to the repository owner); per-environment variables `FRONTEND_IMAGE`, `BACKEND_IMAGE`, `KONG_IMAGE`.
+GitHub configuration (also in [docs/deployment-order.md](docs/deployment-order.md)): environments `dev`, `prep`, `prod` (put required reviewers on `prod`); repository secrets `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (an environment secret of the same name overrides them, for example to give `dev` its own account's keys); repository variables `DOMAIN_NAME`, `GITOPS_REPO_URL`, `ARGOCD_CHART_VERSION`, optionally `GH_ORG` (defaults to the repository owner); per-environment variables `FRONTEND_IMAGE`, `BACKEND_IMAGE`, `KONG_IMAGE`.
 
 Static access keys are a stop-gap. The `global/iam` layer already creates GitHub OIDC roles; moving the workflows to them removes long-lived keys.
 

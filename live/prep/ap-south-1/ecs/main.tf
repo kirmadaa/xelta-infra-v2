@@ -80,8 +80,8 @@ locals {
 }
 
 # ---------------------------------------------------------------------------
-# ACM certificate covering both hostnames, validated through Cloudflare DNS.
-# The validation record is identical in every region, hence allow_overwrite.
+# ACM certificate covering both hostnames, validated by a DNS record that an
+# operator adds to the Cloudflare zone by hand.
 # ---------------------------------------------------------------------------
 
 resource "aws_acm_certificate" "public" {
@@ -96,28 +96,15 @@ resource "aws_acm_certificate" "public" {
   tags = merge(local.tags, { Name = "${local.name_prefix}-acm-public" })
 }
 
-resource "cloudflare_record" "acm_validation" {
-  for_each = {
-    for o in aws_acm_certificate.public.domain_validation_options : o.domain_name => {
-      name  = o.resource_record_name
-      type  = o.resource_record_type
-      value = o.resource_record_value
-    }
-  }
-
-  zone_id         = var.cloudflare_zone_id
-  name            = trimsuffix(each.value.name, ".")
-  type            = each.value.type
-  content         = trimsuffix(each.value.value, ".")
-  ttl             = 60
-  proxied         = false
-  allow_overwrite = true
-  comment         = "ACM validation (${local.region}); managed by Terraform"
-}
-
+# Terraform does not touch DNS. After the certificate is created, add the CNAME
+# shown in the ACM console (or `aws acm describe-certificate`) to the Cloudflare
+# zone once; the apply waits for it. The record is the same in every region.
 resource "aws_acm_certificate_validation" "public" {
-  certificate_arn         = aws_acm_certificate.public.arn
-  validation_record_fqdns = [for r in cloudflare_record.acm_validation : r.hostname]
+  certificate_arn = aws_acm_certificate.public.arn
+
+  timeouts {
+    create = "45m"
+  }
 }
 
 # ---------------------------------------------------------------------------

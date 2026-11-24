@@ -10,10 +10,10 @@
                                          kept only when --region is "all" or "global")
   changed-roots.py ... --layer ecs       restrict to one layer (network, k3s, ecs, k3s-bootstrap,
                                          observability, global/iam, global/security, global/ecr,
-                                         global/cloudflare, connectivity)
+                                         connectivity)
 
 Output is sorted in apply order (global, network, connectivity, k3s/ecs, bootstrap,
-observability, cloudflare) so a matrix with max-parallel 1 respects layer dependencies.
+observability) so a matrix with max-parallel 1 respects layer dependencies.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Lower rank applies first. Layers with equal rank are independent of each other.
 RANK = {
     "global/iam": 0, "global/security": 1, "network": 2, "global/ecr": 3, "connectivity": 4,
-    "k3s": 5, "ecs": 5, "k3s-bootstrap": 6, "observability": 7, "global/cloudflare": 8,
+    "k3s": 5, "ecs": 5, "k3s-bootstrap": 6, "observability": 7,
 }
 ENV_ORDER = {"dev": 0, "prep": 1, "prod": 2}
 

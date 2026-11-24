@@ -2,7 +2,7 @@
 
 **Applies when** one AWS region is down or degraded. User traffic must leave it; stateful recovery is a separate decision.
 
-Cloudflare does the traffic move by itself: the health monitor probes `/healthz` on the API hostname through Kong, and a pool that fails twice in a row (about 3 minutes at the 60 s interval) leaves rotation. Your job is to **confirm**, **help it along if it is slow**, **make room in the survivors**, and **decide on data**.
+Cloudflare (configured by hand in the dashboard, not by this repository) does the traffic move by itself: the health monitor probes `/healthz` on the API hostname through Kong, and a pool that fails twice in a row (about 3 minutes at the 60 s interval) leaves rotation. Your job is to **confirm**, **help it along if it is slow**, **make room in the survivors**, and **decide on data**.
 
 | Target | Value |
 | --- | --- |
