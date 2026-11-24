@@ -64,6 +64,7 @@ One root holds one layer; one state file per environment, region and layer. The 
 | `terraform-validate` | PR | fmt, roots-match-templates, `validate` for every module and root, tflint, Checkov |
 | `terraform-plan` | PR | Plans only the affected roots (including roots that use a changed module) with the repository AWS keys, posts each plan as an updating PR comment |
 | `deploy` | manual | Choose `dev`, `prep` or `prod`, then plan or apply, optionally narrowed to a region and a layer. Roots run one at a time in layer order; the GitHub environment of that name gates the run |
+| `destroy` | manual | Choose `dev`, `prep` or `prod`, optionally a region and layer. `preview` (default) shows the destroy plan; `destroy` needs the environment name typed in `confirm`. Roots go in reverse layer order, gated by the same GitHub environment. State buckets, the audit and etcd snapshot buckets and prod ALB deletion protection are left for deliberate handling |
 | `bootstrap-state` | manual, once per account | Creates the Terraform state buckets (dry run by default) |
 | `drift-detection` | nightly | `plan -detailed-exitcode` on every root; opens or updates a `drift` issue |
 | `cloudflare-ip-refresh` | weekly | Updates the managed prefix list of Cloudflare ranges that the ALB allows (no Cloudflare account access needed) |

@@ -1,0 +1,159 @@
+name: Destroy
+
+# Manual teardown. Pick the environment, optionally narrow by region and layer.
+# Roots are destroyed one at a time in REVERSE dependency order (observability and
+# bootstrap first, global/iam last). The default action only shows what would be
+# destroyed; to really destroy, choose "destroy" and type the environment name in
+# "confirm". The GitHub environment of the same name gates the run (required
+# reviewers on prod and prep).
+#
+# Not touched here: the Terraform state buckets (scripts/bootstrap-state.sh), the
+# audit and etcd snapshot buckets (force_destroy = false, empty them deliberately)
+# and the data repository's database layer. Prod load balancers have deletion
+# protection: turn it off in a reviewed pull request first.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to destroy
+        type: choice
+        required: true
+        options: [dev, prep, prod]
+      action:
+        description: preview (destroy plan only) or destroy
+        type: choice
+        required: true
+        default: preview
+        options: [preview, destroy]
+      region:
+        description: Region (all = every region of the environment, global and connectivity included)
+        type: choice
+        required: true
+        default: all
+        options: [all, ap-south-1, eu-north-1, us-east-2, global]
+      layer:
+        description: Layer (all = every layer, in reverse order)
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - observability
+          - k3s-bootstrap
+          - ecs
+          - k3s
+          - connectivity
+          - global/ecr
+          - network
+          - global/security
+          - global/iam
+      confirm:
+        description: To destroy, type the environment name again (dev, prep or prod)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: "1.10.5"
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  select:
+    name: Select roots
+    runs-on: ubuntu-latest
+    outputs:
+      roots: ${{ steps.roots.outputs.roots }}
+      count: ${{ steps.roots.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check confirmation
+        if: inputs.action == 'destroy' && inputs.confirm != inputs.environment
+        run: |
+          echo "::error::To destroy ${{ inputs.environment }}, type '${{ inputs.environment }}' in the confirm field."
+          exit 1
+
+      - id: roots
+        run: |
+          roots=$(python3 scripts/changed-roots.py --all \
+            --env "${{ inputs.environment }}" \
+            --region "${{ inputs.region }}" \
+            --layer "${{ inputs.layer }}" \
+            | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)[::-1]))')
+          echo "roots=$roots" >> "$GITHUB_OUTPUT"
+          echo "count=$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$roots")" >> "$GITHUB_OUTPUT"
+          {
+            echo "### ${{ inputs.action }} ${{ inputs.environment }}"
+            echo "Region: \`${{ inputs.region }}\`, layer: \`${{ inputs.layer }}\`. Order (first to last):"
+            echo '```'
+            python3 -c 'import json,sys; print("\n".join(json.loads(sys.argv[1])))' "$roots"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  run:
+    name: ${{ matrix.root }}
+    needs: select
+    if: needs.select.outputs.count != '0'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        root: ${{ fromJson(needs.select.outputs.roots) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Init
+        working-directory: ${{ matrix.root }}
+        run: terraform init -input=false
+
+      - name: Destroy plan
+        working-directory: ${{ matrix.root }}
+        env:
+          TF_VAR_github_org: ${{ vars.GH_ORG || github.repository_owner }}
+          TF_VAR_create_github_oidc_provider: ${{ vars.CREATE_GITHUB_OIDC_PROVIDER || 'true' }}
+          TF_VAR_domain_name: ${{ vars.DOMAIN_NAME }}
+          TF_VAR_git_repo_url: ${{ vars.GITOPS_REPO_URL }}
+          TF_VAR_argocd_chart_version: ${{ vars.ARGOCD_CHART_VERSION }}
+          TF_VAR_frontend_image: ${{ vars.FRONTEND_IMAGE }}
+          TF_VAR_backend_image: ${{ vars.BACKEND_IMAGE }}
+          TF_VAR_kong_image: ${{ vars.KONG_IMAGE }}
+        run: terraform plan -destroy -input=false -lock-timeout=10m -out=tfplan -no-color | tee plan.txt
+
+      - name: Plan summary
+        if: always()
+        working-directory: ${{ matrix.root }}
+        run: |
+          {
+            echo "#### ${{ matrix.root }}"
+            echo '<details><summary>destroy plan</summary>'
+            echo
+            echo '```'
+            tail -c 60000 plan.txt 2>/dev/null || echo "plan did not run"
+            echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Destroy
+        if: inputs.action == 'destroy' && inputs.confirm == inputs.environment
+        working-directory: ${{ matrix.root }}
+        run: terraform apply -input=false -lock-timeout=10m tfplan
