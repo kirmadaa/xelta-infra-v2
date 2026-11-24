@@ -115,6 +115,31 @@ jobs:
         working-directory: ${{ matrix.root }}
         run: terraform init -input=false
 
+      - name: Check required variables
+        env:
+          ROOT: ${{ matrix.root }}
+          DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}
+          FRONTEND_IMAGE: ${{ vars.FRONTEND_IMAGE }}
+          BACKEND_IMAGE: ${{ vars.BACKEND_IMAGE }}
+          KONG_IMAGE: ${{ vars.KONG_IMAGE }}
+          GITOPS_REPO_URL: ${{ vars.GITOPS_REPO_URL }}
+          ARGOCD_CHART_VERSION: ${{ vars.ARGOCD_CHART_VERSION }}
+        run: |
+          case "$ROOT" in
+            */ecs)           need="DOMAIN_NAME FRONTEND_IMAGE BACKEND_IMAGE KONG_IMAGE" ;;
+            */k3s-bootstrap) need="GITOPS_REPO_URL ARGOCD_CHART_VERSION" ;;
+            *)               need="" ;;
+          esac
+          missing=""
+          for v in $need; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then
+            echo "::error::$ROOT needs these GitHub variables (Settings > Secrets and variables > Actions > Variables; the image ones can be set on the '${{ inputs.environment }}' environment):$missing"
+            exit 1
+          fi
+          for v in FRONTEND_IMAGE BACKEND_IMAGE KONG_IMAGE; do
+            case "$ROOT" in */ecs) printf '%s' "${!v}" | grep -Eq '@sha256:[a-f0-9]{64}$' || { echo "::error::$v must be pinned by digest (...@sha256:<64 hex>)"; exit 1; } ;; esac
+          done
+
       - name: Plan
         working-directory: ${{ matrix.root }}
         env:

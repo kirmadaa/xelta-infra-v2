@@ -126,17 +126,18 @@ jobs:
         working-directory: ${{ matrix.root }}
         run: terraform init -input=false
 
+      # Values only matter for deployments; a destroy needs them to pass validation.
       - name: Destroy plan
         working-directory: ${{ matrix.root }}
         env:
           TF_VAR_github_org: ${{ vars.GH_ORG || github.repository_owner }}
           TF_VAR_create_github_oidc_provider: ${{ vars.CREATE_GITHUB_OIDC_PROVIDER || 'true' }}
-          TF_VAR_domain_name: ${{ vars.DOMAIN_NAME }}
-          TF_VAR_git_repo_url: ${{ vars.GITOPS_REPO_URL }}
-          TF_VAR_argocd_chart_version: ${{ vars.ARGOCD_CHART_VERSION }}
-          TF_VAR_frontend_image: ${{ vars.FRONTEND_IMAGE }}
-          TF_VAR_backend_image: ${{ vars.BACKEND_IMAGE }}
-          TF_VAR_kong_image: ${{ vars.KONG_IMAGE }}
+          TF_VAR_domain_name: ${{ vars.DOMAIN_NAME || 'example.com' }}
+          TF_VAR_git_repo_url: ${{ vars.GITOPS_REPO_URL || 'https://example.com/placeholder.git' }}
+          TF_VAR_argocd_chart_version: ${{ vars.ARGOCD_CHART_VERSION || '0.0.0' }}
+          TF_VAR_frontend_image: ${{ vars.FRONTEND_IMAGE || 'placeholder@sha256:0000000000000000000000000000000000000000000000000000000000000000' }}
+          TF_VAR_backend_image: ${{ vars.BACKEND_IMAGE || 'placeholder@sha256:0000000000000000000000000000000000000000000000000000000000000000' }}
+          TF_VAR_kong_image: ${{ vars.KONG_IMAGE || 'placeholder@sha256:0000000000000000000000000000000000000000000000000000000000000000' }}
         run: terraform plan -destroy -input=false -lock-timeout=10m -out=tfplan -no-color | tee plan.txt
 
       - name: Plan summary
