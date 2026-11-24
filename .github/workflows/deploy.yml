@@ -145,5 +145,4 @@ jobs:
       - name: Apply the saved plan
         if: inputs.action == 'apply'
         working-directory: ${{ matrix.root }}
-        env:
         run: terraform apply -input=false -lock-timeout=10m tfplan
