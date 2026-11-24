@@ -29,3 +29,8 @@ output "gitops_credentials_secret_arn" {
   description = "Secrets Manager ARN to populate with the GitOps repository credential before the bootstrap layer runs."
   value       = module.secrets.secret_arns["gitops-repo-credentials"]
 }
+
+output "jump_host_instance_id" {
+  description = "Jump host instance ID for `aws ssm start-session` (see docs/runbooks/access-k3s.md)."
+  value       = module.jump_host.instance_id
+}

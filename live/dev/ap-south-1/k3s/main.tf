@@ -145,7 +145,7 @@ module "k3s_server" {
 # Operator entry point: a Systems Manager-only instance that can reach the k3s
 # API here and, over VPC peering, in the other regions of this environment (their
 # server groups already accept the API from peered ranges). One host serves the
-# whole peered group; see docs/runbooks/access-k3s.md.
+# environment; see docs/runbooks/access-k3s.md.
 module "jump_host" {
   source = "../../../../modules/jump-host"
 

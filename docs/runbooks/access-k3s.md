@@ -1,6 +1,6 @@
 # Runbook: Reach the k3s cluster
 
-There is no SSH and no public address. Operators enter through the **jump host**, one per peered group: production has one in ap-south-1 that also reaches eu-north-1 and us-east-2 (and prep) over VPC peering, and dev has its own because its VPC is not peered. It is a small private instance reachable only through AWS Systems Manager. Access is controlled by IAM and every session is recorded by Systems Manager.
+There is no SSH and no public address. Operators enter through the **jump host**, one per environment: production has one in ap-south-1 that also reaches eu-north-1 and us-east-2 over VPC peering, and prep and dev each have their own. It is a small private instance reachable only through AWS Systems Manager. Access is controlled by IAM and every session is recorded by Systems Manager.
 
 You need: the AWS CLI with the Session Manager plugin, and IAM permission for `ssm:StartSession` on the jump host.
 

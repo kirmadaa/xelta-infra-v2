@@ -47,6 +47,13 @@ else
   echo "WARNING: ecr-credential-provider not installed; private ECR image pulls will fail" >&2
 fi
 
+# The AWS cloud controller is not installed (disable-cloud-controller), so the
+# kubelet must not wait for one ("cloud-provider=external" leaves the node tainted
+# uninitialized and every pod Pending). The provider ID is set directly instead; the
+# cluster autoscaler and node termination handler match nodes by it.
+IMDS_TOKEN=$(curl -sS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 120')
+PROVIDER_ID="aws:///$(curl -sS -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/placement/availability-zone)/$(curl -sS -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-id)"
+
 cat > /etc/rancher/k3s/config.yaml <<CONFIG
 server: "https://${server_ip}:6443"
 token: "$JOIN_TOKEN"
@@ -56,7 +63,7 @@ node-label:
   - "node-role.platform/agent=true"
   - "lifecycle=spot"
 kubelet-arg:
-  - "cloud-provider=external"
+  - "provider-id=$PROVIDER_ID"
   - "system-reserved=cpu=100m,memory=512Mi"
   - "kube-reserved=cpu=100m,memory=512Mi"
   - "eviction-hard=memory.available<300Mi,nodefs.available<10%"

@@ -146,7 +146,7 @@ module "k3s_server" {
 # Operator entry point: a Systems Manager-only instance that can reach the k3s
 # API here and, over VPC peering, in the other regions of this environment (their
 # server groups already accept the API from peered ranges). One host serves the
-# whole peered group; see docs/runbooks/access-k3s.md.
+# environment; see docs/runbooks/access-k3s.md.
 module "jump_host" {
   source = "../../../../modules/jump-host"
 
@@ -182,22 +182,6 @@ resource "aws_ssm_parameter" "jump_host" {
   type  = "String"
   value = each.value
   tags  = local.tags
-}
-# @@END
-# @@IF jump_remote
-# Prep lives in the production VPC and is reached through the production hub's
-# jump host (production's k3s layer must be applied first).
-data "aws_ssm_parameter" "jump_sg" {
-  name = "/platform/tf/prod/${local.region}/k3s/jump_host_security_group_id"
-}
-
-resource "aws_vpc_security_group_ingress_rule" "k3s_api_from_jump" {
-  security_group_id            = local.sg_server
-  description                  = "Kubernetes API from the production jump host"
-  ip_protocol                  = "tcp"
-  from_port                    = 6443
-  to_port                      = 6443
-  referenced_security_group_id = nonsensitive(data.aws_ssm_parameter.jump_sg.value)
 }
 # @@END
 

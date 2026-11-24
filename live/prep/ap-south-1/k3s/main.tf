@@ -142,19 +142,45 @@ module "k3s_server" {
   tags = local.tags
 }
 
-# Prep lives in the production VPC and is reached through the production hub's
-# jump host (production's k3s layer must be applied first).
-data "aws_ssm_parameter" "jump_sg" {
-  name = "/platform/tf/prod/${local.region}/k3s/jump_host_security_group_id"
+# Operator entry point: a Systems Manager-only instance that can reach the k3s
+# API here and, over VPC peering, in the other regions of this environment (their
+# server groups already accept the API from peered ranges). One host serves the
+# environment; see docs/runbooks/access-k3s.md.
+module "jump_host" {
+  source = "../../../../modules/jump-host"
+
+  org          = local.org
+  env          = local.env
+  region       = local.region
+  region_short = local.region_short
+
+  subnet_id                = data.aws_subnet.server.id
+  ami_id                   = local.ami_id
+  kms_key_arn              = local.kms_data_arn
+  permissions_boundary_arn = local.permissions_boundary_arn
+
+  tags = local.tags
 }
 
 resource "aws_vpc_security_group_ingress_rule" "k3s_api_from_jump" {
   security_group_id            = local.sg_server
-  description                  = "Kubernetes API from the production jump host"
+  description                  = "Kubernetes API from the jump host"
   ip_protocol                  = "tcp"
   from_port                    = 6443
   to_port                      = 6443
-  referenced_security_group_id = nonsensitive(data.aws_ssm_parameter.jump_sg.value)
+  referenced_security_group_id = module.jump_host.security_group_id
+}
+
+resource "aws_ssm_parameter" "jump_host" {
+  for_each = {
+    jump_host_instance_id       = module.jump_host.instance_id
+    jump_host_security_group_id = module.jump_host.security_group_id
+  }
+
+  name  = "/platform/tf/${local.env}/${local.region}/k3s/${each.key}"
+  type  = "String"
+  value = each.value
+  tags  = local.tags
 }
 
 # Kong reaches Traefik on the k3s server through k3s.<zone>.
