@@ -183,5 +183,40 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 
+# There is only ever one server. When the instance is replaced, the old Node
+# object (and its etcd member) stay behind in the restored data; remove them.
+cat > /usr/local/bin/remove-stale-servers.sh <<'STALE'
+#!/bin/bash
+set -uo pipefail
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+me=$(hostname -f)
+/usr/local/bin/k3s kubectl get nodes -l node-role.platform/server=true -o name 2>/dev/null \
+  | sed 's|^node/||' | grep -vx "$me" \
+  | xargs -r /usr/local/bin/k3s kubectl delete node
+STALE
+chmod 755 /usr/local/bin/remove-stale-servers.sh
+
+cat > /etc/systemd/system/remove-stale-servers.service <<'UNIT'
+[Unit]
+Description=Remove Node objects of replaced k3s servers
+After=k3s.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/remove-stale-servers.sh
+UNIT
+
+cat > /etc/systemd/system/remove-stale-servers.timer <<'UNIT'
+[Unit]
+Description=Remove stale k3s server nodes every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+UNIT
+
 systemctl daemon-reload
-systemctl enable --now publish-oidc-jwks.timer
+systemctl enable --now publish-oidc-jwks.timer remove-stale-servers.timer
