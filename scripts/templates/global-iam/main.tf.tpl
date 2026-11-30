@@ -43,8 +43,8 @@ module "iam_baseline" {
   state_bucket_arns = @@STATE_BUCKET_ARNS@@
 
   ecr_repository_arns = [
-    "arn:aws:ecr:us-east-2:${data.aws_caller_identity.current.account_id}:repository/apps/*",
-    "arn:aws:ecr:us-east-2:${data.aws_caller_identity.current.account_id}:repository/platform/*",
+    "arn:aws:ecr:@@ECR_REGION@@:${data.aws_caller_identity.current.account_id}:repository/apps/*",
+    "arn:aws:ecr:@@ECR_REGION@@:${data.aws_caller_identity.current.account_id}:repository/platform/*",
   ]
 
   tags = local.tags
