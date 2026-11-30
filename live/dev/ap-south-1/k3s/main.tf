@@ -184,8 +184,9 @@ resource "aws_ssm_parameter" "jump_host" {
 }
 
 # Kong reaches Traefik on the k3s server through k3s.<zone>.
+# redis-rw / redis-ro: the single Valkey node runs on the k3s server (hostPort 6379).
 resource "aws_route53_record" "server" {
-  for_each = toset(["k3s"])
+  for_each = toset(["k3s", "redis-rw", "redis-ro"])
 
   zone_id = nonsensitive(data.aws_ssm_parameter.zone.value)
   name    = "${each.value}.${local.dns_zone}"

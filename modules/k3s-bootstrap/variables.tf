@@ -123,3 +123,27 @@ variable "tags" {
   description = "Additional tags merged onto every resource."
   default     = {}
 }
+
+variable "enable_valkey" {
+  type        = bool
+  description = "Run a single Valkey (Redis-compatible) instance on the k3s server (dev and prep). The apply script generates the password into valkey_password_secret_arn and creates the in-cluster Secret."
+  default     = false
+}
+
+variable "valkey_password_secret_arn" {
+  type        = string
+  description = "Secrets Manager secret (empty container) that holds the Valkey password. Required when enable_valkey is true."
+  default     = null
+}
+
+variable "valkey_image" {
+  type        = string
+  description = "Valkey image pinned by digest (multi-arch: the k3s server is arm64)."
+  default     = "public.ecr.aws/valkey/valkey@sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc" # 8-alpine
+}
+
+variable "valkey_maxmemory" {
+  type        = string
+  description = "Valkey maxmemory (eviction is off; writes fail at the limit rather than dropping sessions or queue jobs)."
+  default     = "1gb"
+}

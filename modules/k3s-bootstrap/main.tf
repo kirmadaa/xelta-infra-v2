@@ -44,7 +44,15 @@ locals {
     prefix         = local.prefix
     git_secret_arn = var.git_credentials_secret_arn
     git_repo_url   = var.git_repo_url
+
+    valkey_enabled    = var.enable_valkey
+    valkey_secret_arn = coalesce(var.valkey_password_secret_arn, "unused")
   })
+
+  valkey_manifest = var.enable_valkey ? templatefile("${path.module}/templates/valkey.yaml.tpl", {
+    image     = var.valkey_image
+    maxmemory = var.valkey_maxmemory
+  }) : ""
 }
 
 # ---------------------------------------------------------------------------
@@ -140,6 +148,17 @@ resource "aws_s3_object" "root_app" {
   kms_key_id             = var.kms_key_arn
 }
 
+resource "aws_s3_object" "valkey" {
+  count = var.enable_valkey ? 1 : 0
+
+  bucket                 = aws_s3_bucket.bootstrap.id
+  key                    = "${local.prefix}/valkey.yaml"
+  content                = local.valkey_manifest
+  content_type           = "application/x-yaml"
+  server_side_encryption = "aws:kms"
+  kms_key_id             = var.kms_key_arn
+}
+
 # ---------------------------------------------------------------------------
 # Server permissions to read the bootstrap objects and the Git credential
 # ---------------------------------------------------------------------------
@@ -165,6 +184,26 @@ data "aws_iam_policy_document" "server_bootstrap" {
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [var.git_credentials_secret_arn]
   }
+
+  dynamic "statement" {
+    for_each = var.enable_valkey ? [1] : []
+    content {
+      sid       = "ValkeyPassword"
+      effect    = "Allow"
+      actions   = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"]
+      resources = [var.valkey_password_secret_arn]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.enable_valkey ? [1] : []
+    content {
+      sid       = "ValkeyPasswordKey"
+      effect    = "Allow"
+      actions   = ["kms:GenerateDataKey"]
+      resources = [var.secrets_kms_key_arn]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "server_bootstrap" {
@@ -185,6 +224,9 @@ resource "aws_ssm_document" "apply" {
   content = yamlencode({
     schemaVersion = "2.2"
     description   = "Apply the Argo CD bootstrap manifests on the k3s server"
+    parameters = {
+      ManifestsHash = { type = "String", default = "", description = "Changes when a manifest changes, so the association runs again." }
+    }
     mainSteps = [{
       action = "aws:runShellScript"
       name   = "apply"
@@ -209,11 +251,14 @@ resource "aws_ssm_association" "apply" {
   }
 
   # Re-apply when the server is replaced or the manifests change.
-  parameters = {}
+  parameters = {
+    ManifestsHash = sha256(join("", [local.argocd_manifest, local.root_app_manifest, local.valkey_manifest, local.apply_script]))
+  }
 
   depends_on = [
     aws_s3_object.argocd,
     aws_s3_object.root_app,
+    aws_s3_object.valkey,
     aws_iam_role_policy.server_bootstrap,
   ]
 }

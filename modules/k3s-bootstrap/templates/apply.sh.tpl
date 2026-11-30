@@ -34,4 +34,19 @@ secret = {
 print(json.dumps(secret))' | /usr/local/bin/k3s kubectl apply -f -
 fi
 
+%{ if valkey_enabled ~}
+# Valkey: the password is generated once into Secrets Manager (never in Terraform)
+# and mirrored into the in-cluster Secret on every run.
+KUBECTL="/usr/local/bin/k3s kubectl"
+$KUBECTL create namespace data --dry-run=client -o yaml | $KUBECTL apply -f -
+VPW=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "${valkey_secret_arn}" \
+  --query SecretString --output text 2>/dev/null || true)
+if [ -z "$VPW" ] || [ "$VPW" = "None" ]; then
+  VPW=$(openssl rand -hex 24)
+  aws secretsmanager put-secret-value --region "$REGION" --secret-id "${valkey_secret_arn}" --secret-string "$VPW" >/dev/null
+fi
+$KUBECTL -n data create secret generic valkey-auth --from-literal=password="$VPW" --dry-run=client -o yaml | $KUBECTL apply -f -
+aws s3 cp --region "$REGION" "s3://${bucket}/${prefix}/valkey.yaml" "$MANIFESTS/15-valkey.yaml"
+%{ endif ~}
+
 aws s3 cp --region "$REGION" "s3://${bucket}/${prefix}/root-app.yaml" "$MANIFESTS/20-root-app.yaml"
