@@ -46,7 +46,7 @@ locals {
     git_repo_url   = var.git_repo_url
 
     valkey_enabled    = var.enable_valkey
-    valkey_secret_arn = coalesce(var.valkey_password_secret_arn, "unused")
+    valkey_env_bucket = coalesce(var.valkey_env_bucket, "unused")
   })
 
   valkey_manifest = var.enable_valkey ? templatefile("${path.module}/templates/valkey.yaml.tpl", {
@@ -188,10 +188,10 @@ data "aws_iam_policy_document" "server_bootstrap" {
   dynamic "statement" {
     for_each = var.enable_valkey ? [1] : []
     content {
-      sid       = "ValkeyPassword"
+      sid       = "ValkeyPasswordObject"
       effect    = "Allow"
-      actions   = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"]
-      resources = [var.valkey_password_secret_arn]
+      actions   = ["s3:GetObject", "s3:PutObject"]
+      resources = ["arn:aws:s3:::${var.valkey_env_bucket}/services/valkey/*"]
     }
   }
 
@@ -201,7 +201,7 @@ data "aws_iam_policy_document" "server_bootstrap" {
       sid       = "ValkeyPasswordKey"
       effect    = "Allow"
       actions   = ["kms:GenerateDataKey"]
-      resources = [var.secrets_kms_key_arn]
+      resources = [var.kms_key_arn]
     }
   }
 }

@@ -230,9 +230,9 @@ data "aws_iam_policy_document" "external_secrets" {
 
 # @@IF redis
 # ---------------------------------------------------------------------------
-# Valkey (Redis-compatible) on the k3s server: password container, and 6379 from
-# Kong and the backend to the server. The password value is written by the
-# bootstrap script on the server, never by Terraform.
+# Valkey (Redis-compatible) on the k3s server: 6379 from Kong and the backend to
+# the server. The password is kept in the ECS env bucket (services/valkey/.env) and
+# written by the bootstrap script on the server, never by Terraform.
 # ---------------------------------------------------------------------------
 
 data "aws_ssm_parameter" "valkey_sg" {
@@ -241,13 +241,9 @@ data "aws_ssm_parameter" "valkey_sg" {
   name = "${local.ssm}/security-groups/${each.value}"
 }
 
-resource "aws_secretsmanager_secret" "valkey_password" {
-  name                    = "${local.name_prefix}-valkey-password"
-  description             = "Password of the Valkey instance on the k3s server (generated on first bootstrap)"
-  kms_key_id              = local.kms_secrets_arn
-  recovery_window_in_days = 7
-
-  tags = merge(local.tags, { Name = "${local.name_prefix}-valkey-password" })
+# Published by the ecs layer, which therefore has to be applied first.
+data "aws_ssm_parameter" "env_bucket" {
+  name = "${local.ssm}/ecs/env_bucket"
 }
 
 resource "aws_vpc_security_group_ingress_rule" "valkey_from_ecs" {
@@ -285,7 +281,7 @@ module "bootstrap" {
   git_credentials_secret_arn = local.git_credentials_arn
   # @@IF redis
   enable_valkey              = true
-  valkey_password_secret_arn = aws_secretsmanager_secret.valkey_password.arn
+  valkey_env_bucket          = nonsensitive(data.aws_ssm_parameter.env_bucket.value)
   # @@END
 
   argocd_chart_version  = var.argocd_chart_version

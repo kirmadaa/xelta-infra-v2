@@ -126,13 +126,13 @@ variable "tags" {
 
 variable "enable_valkey" {
   type        = bool
-  description = "Run a single Valkey (Redis-compatible) instance on the k3s server (dev and prep). The apply script generates the password into valkey_password_secret_arn and creates the in-cluster Secret."
+  description = "Run a single Valkey (Redis-compatible) instance on the k3s server (dev and prep). The apply script reads or generates the password in the env bucket and creates the in-cluster Secret."
   default     = false
 }
 
-variable "valkey_password_secret_arn" {
+variable "valkey_env_bucket" {
   type        = string
-  description = "Secrets Manager secret (empty container) that holds the Valkey password. Required when enable_valkey is true."
+  description = "Name of the regional ECS env-file bucket. The Valkey password lives in services/valkey/.env there (REDIS_PASSWORD=...); the server generates it on first bootstrap if the object is missing. Required when enable_valkey is true."
   default     = null
 }
 
