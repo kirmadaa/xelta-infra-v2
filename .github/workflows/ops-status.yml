@@ -98,9 +98,13 @@ jobs:
         run: |
           set +e
           echo "--- association"
-          assoc=$(aws ssm describe-association --region "$REGION" --association-name "xelta-${ENV}-aps1-k3s-bootstrap" 2>&1)
-          echo "$assoc" | jq '.AssociationDescription | {Status: .Overview, LastExecutionDate, LastSuccessfulExecutionDate, ScheduleExpression, Targets}' 2>/dev/null || echo "$assoc" | head -5
-          aid=$(echo "$assoc" | jq -r '.AssociationDescription.AssociationId // empty' 2>/dev/null)
+          aid=$(aws ssm list-associations --region "$REGION" \
+            --association-filter-list "key=AssociationName,value=xelta-${ENV}-aps1-k3s-bootstrap" \
+            --query 'Associations[0].AssociationId' --output text 2>&1)
+          echo "association id: $aid"
+          [ "$aid" = None ] && aid=""
+          [ -n "$aid" ] && aws ssm describe-association --region "$REGION" --association-id "$aid" \
+            --query 'AssociationDescription.{Status:Overview,Last:LastExecutionDate,Targets:Targets,Params:Parameters.ManifestsHash}' --output json
           if [ -n "$aid" ]; then
             echo "--- executions"
             aws ssm describe-association-executions --region "$REGION" --association-id "$aid" \
