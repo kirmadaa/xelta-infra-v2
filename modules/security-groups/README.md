@@ -27,7 +27,7 @@ module "security_groups" {
 | `cloudflare_prefix_list_max_entries` | Maximum entries of the Cloudflare prefix list. Fixed at creation; leave headroom above the published range count. | `number` | `60` |
 | `shared_alb_security_group_id` | ID of an existing ALB security group to reuse (prep shares the production ALB). When set, no ALB group or Cloudflare prefix list is created and ingress/egress rules attach to this group. | `string` | `null` |
 | `frontend_port` | Port the frontend container listens on. | `number` | `3000` |
-| `backend_port` | Port the backend container listens on. | `number` | `8080` |
+| `backend_port` | Port the backend container listens on. | `number` | `5000` |
 | `kong_proxy_port` | Kong proxy listener port (ALB target). | `number` | `8000` |
 | `kong_status_port` | Kong status listener port, used by ALB health checks only. | `number` | `8100` |
 | `remote_vpc_cidrs` | List of CIDRs for the other two Xelta VPCs (cross-region peering). Used for database replication and k3s API-server cross-region access. | `list(string)` | **required** |

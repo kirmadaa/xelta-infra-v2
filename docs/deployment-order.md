@@ -56,3 +56,18 @@ Then, for prep and dev, apply `network`, `k3s`, `ecs`, `k3s-bootstrap` in that o
 ## Destroy order
 
 Reverse of the above, region by region, after draining the region at Cloudflare. Persistent volumes, state buckets, the audit archive and the etcd snapshot bucket are `force_destroy = false` and must be emptied deliberately. See [`runbooks/add-or-remove-region.md`](./runbooks/add-or-remove-region.md).
+
+## Application pipelines and S3 env files (dev)
+
+`app-xelta-frontend`, `app-xelta` and `xlt-kong` each carry `.github/workflows/deploy-dev-ecs.yml`: build, push to ECR (`apps/app-xelta-frontend`, `apps/app-xelta`, `platform/kong`, us-east-2), register a task definition revision and roll the service. They assume `xelta-dev-global-iam-ci-build` and `xelta-dev-global-iam-ecs-deploy` through GitHub OIDC; the repositories are listed in `CI_GITHUB_REPOS` in `scripts/render-roots.py` (`ci_github_repos` in `global/iam`).
+
+Setup, once:
+
+1. Apply `live/dev/global/iam` (trust now covers the three repos) and then `live/dev/ap-south-1/ecs`.
+2. In each of the three repositories create the GitHub environment `dev` with the variable `AWS_ACCOUNT_ID` (the dev account).
+3. Upload each service's environment file before the first deploy. ECS reads it at task start, so a missing object stops the task from starting:
+   - `s3://xelta-dev-aps1-ecs-env-<account>/services/frontend/.env`
+   - `s3://xelta-dev-aps1-ecs-env-<account>/services/backend/.env`
+   - `s3://xelta-dev-aps1-ecs-env-<account>/services/kong/.env` (the variables in `xlt-kong/.env.example`)
+
+Kong runs the `xlt-kong` image (`image_renders_config = true`): the image carries the `xelta-session` plugin and renders its configuration from the environment at start, so the S3 `kong.yml` init container is not used.

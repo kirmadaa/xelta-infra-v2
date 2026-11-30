@@ -61,16 +61,35 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
+      # Prod and prep roots cannot be planned until `bootstrap-state` has created
+      # their state buckets. Say so instead of failing the PR.
+      - name: Check state bucket
+        id: state
+        working-directory: ${{ matrix.root }}
+        run: |
+          bucket=$(sed -n 's/^ *bucket *= *"\(.*\)"/\1/p' terraform.tf | head -1)
+          if aws s3api head-bucket --bucket "$bucket" 2>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::State bucket $bucket does not exist yet; plan skipped (run bootstrap-state)."
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "code=skipped" >> "$GITHUB_OUTPUT"
+            echo "State bucket \`$bucket\` does not exist yet. Run \`bootstrap-state\` for this environment; no plan was produced." > plan.txt
+          fi
+
       - name: Init
+        if: steps.state.outputs.exists == 'true'
         working-directory: ${{ matrix.root }}
         run: terraform init -input=false
 
       - name: Plan
         id: plan
+        if: steps.state.outputs.exists == 'true'
         working-directory: ${{ matrix.root }}
         env:
           TF_VAR_github_org: ${{ vars.GH_ORG || github.repository_owner }}
-          TF_VAR_domain_name: ${{ vars.DOMAIN_NAME }}
+          # DOMAIN_NAME is set on the environments; plans run outside one, so fall back to a valid placeholder.
+          TF_VAR_domain_name: ${{ vars.DOMAIN_NAME || 'example.com' }}
           TF_VAR_git_repo_url: ${{ vars.GITOPS_REPO_URL }}
           TF_VAR_argocd_chart_version: ${{ vars.ARGOCD_CHART_VERSION }}
           TF_VAR_frontend_image: ${{ vars.FRONTEND_IMAGE }}
@@ -90,7 +109,7 @@ jobs:
         uses: actions/github-script@v7
         env:
           ROOT: ${{ matrix.root }}
-          CODE: ${{ steps.plan.outputs.code }}
+          CODE: ${{ steps.plan.outputs.code || steps.state.outputs.code }}
         with:
           script: |
             const fs = require('fs');
@@ -100,7 +119,7 @@ jobs:
             try { plan = fs.readFileSync(`${root}/plan.txt`, 'utf8'); } catch (e) { plan = 'plan did not run'; }
             const limit = 55000;
             if (plan.length > limit) plan = plan.slice(0, limit) + '\n... (truncated; see the job log)';
-            const status = process.env.CODE === '0' ? 'no changes' : process.env.CODE === '2' ? 'changes' : 'failed';
+            const status = process.env.CODE === '0' ? 'no changes' : process.env.CODE === '2' ? 'changes' : process.env.CODE === 'skipped' ? 'skipped' : 'failed';
             const body = `${marker}\n### Terraform plan: \`${root}\` (${status})\n<details><summary>Show plan</summary>\n\n\`\`\`hcl\n${plan}\n\`\`\`\n</details>`;
             const { data: comments } = await github.rest.issues.listComments({ ...context.repo, issue_number: context.issue.number, per_page: 100 });
             const existing = comments.find(c => c.body.startsWith(marker));

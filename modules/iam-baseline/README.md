@@ -25,7 +25,8 @@ module "iam_baseline" {
 | `state_bucket_arns` | List of S3 bucket ARNs that hold Terraform remote state. The CI role is granted GetObject, PutObject, DeleteObject, and ListBucket on these buckets. | `list(string)` | **required** |
 | `github_apply_environments` | GitHub Actions environment names allowed to assume the Terraform apply role (trust is bound to these environments, so required reviewers gate production applies). | `list(string)` | `["production"]` |
 | `ecr_repository_arns` | ECR repository ARNs the build-and-push role may push to. Empty disables the role's ECR push permissions. | `list(string)` | `[]` |
-| `ecs_deploy_role_name_patterns` | IAM role name patterns the ECS deploy role may pass to ECS (task and execution roles). | `list(string)` | `["*-ecs-execution", "*-ecs-task-*"]` |
+| `ci_github_repos` | Application repositories (org/repo) whose pipelines may assume the build and ECS deploy roles from the github_apply_environments. The infra repo is always trusted. | `list(string)` | `[]` |
+| `ecs_deploy_role_name_patterns` | IAM role name patterns the ECS deploy role may pass to ECS (task and execution roles). | `list(string)` | `["*-ecs-*-execution", "*-ecs-*-task"]` |
 | `create_oidc_provider` | Create the GitHub OIDC provider. Set false when the account already has one (only one per account is allowed). | `bool` | `true` |
 | `tags` | Additional tags merged onto every resource created by this module. | `map(string)` | `{}` |
 

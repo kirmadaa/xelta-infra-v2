@@ -35,6 +35,7 @@ locals {
   namespace_name    = "ecs.prep.ap-south-1.platform.internal"
 
   config_fetcher_image = "${local.account}.dkr.ecr.${local.region}.amazonaws.com/mirror/ecr-public/aws-cli/aws-cli:${var.aws_cli_tag}"
+  kong_image           = var.kong_image
 
   tags = {
     Project     = "xelta"
@@ -158,7 +159,7 @@ resource "aws_lb_target_group" "frontend" {
   deregistration_delay = 30
 
   health_check {
-    path                = "/healthz"
+    path                = "/api/health"
     interval            = 10
     timeout             = 5
     healthy_threshold   = 2
@@ -237,8 +238,13 @@ module "kong" {
   cluster_name = module.ecs_cluster.cluster_name
   cluster_arn  = module.ecs_cluster.cluster_arn
 
-  kong_image           = var.kong_image
+  kong_image           = local.kong_image
   config_fetcher_image = local.config_fetcher_image
+
+  # The xlt-kong image renders its config from env at start; the env comes from S3.
+  image_renders_config = true
+  env_bucket_arn       = module.ecs_cluster.env_bucket_arn
+  env_file_object_keys = [".env"]
 
   subnet_ids           = local.private_app_subnet_ids
   security_group_ids   = [local.sg_kong]
@@ -275,7 +281,11 @@ module "frontend" {
   container_image = var.frontend_image
   container_port  = 3000
 
-  env_bucket_arn = module.ecs_cluster.env_bucket_arn
+  # Next.js route app/api/health/route.ts.
+  health_check_path = "/api/health"
+
+  env_bucket_arn       = module.ecs_cluster.env_bucket_arn
+  env_file_object_keys = [".env"]
 
   permissions_boundary_arn = local.permissions_boundary_arn
   kms_key_arn              = local.kms_data_arn
@@ -311,9 +321,13 @@ module "backend" {
   task_cpu        = 512
   task_memory     = 1024
   container_image = var.backend_image
-  container_port  = 8080
+  container_port  = 5000
 
-  env_bucket_arn = module.ecs_cluster.env_bucket_arn
+  # app-xelta serves GET /health on port 5000 (src/server.js).
+  health_check_path = "/health"
+
+  env_bucket_arn       = module.ecs_cluster.env_bucket_arn
+  env_file_object_keys = [".env"]
 
   permissions_boundary_arn = local.permissions_boundary_arn
   kms_key_arn              = local.kms_data_arn

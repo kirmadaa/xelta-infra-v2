@@ -147,3 +147,21 @@ variable "tags" {
   description = "Additional tags merged onto every resource."
   default     = {}
 }
+
+variable "image_renders_config" {
+  type        = bool
+  description = "true when kong_image is the xlt-kong image: it carries the xelta-session plugin and renders its own config from the container environment at start (docker/entrypoint.sh). The S3 kong.yml init container, its volume and the KONG_PLUGINS / KONG_DECLARATIVE_CONFIG overrides are then omitted. false keeps the stock-image flow."
+  default     = false
+}
+
+variable "env_bucket_arn" {
+  type        = string
+  description = "ARN of the regional ECS env-file bucket. With env_file_object_keys, Kong loads its environment from services/kong/<key> in this bucket."
+  default     = null
+}
+
+variable "env_file_object_keys" {
+  type        = list(string)
+  description = "Object keys, relative to services/kong/ in the env bucket, loaded as environmentFiles."
+  default     = []
+}

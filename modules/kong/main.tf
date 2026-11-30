@@ -209,26 +209,33 @@ module "service" {
 
   health_check_command = ["CMD-SHELL", "kong health"]
 
-  container_environment = [
-    { name = "KONG_DATABASE", value = "off" },
-    { name = "KONG_DECLARATIVE_CONFIG", value = "/kong/kong.yml" },
-    { name = "KONG_PROXY_LISTEN", value = "0.0.0.0:8000 reuseport backlog=16384" },
-    { name = "KONG_ADMIN_LISTEN", value = "127.0.0.1:8001" },
-    { name = "KONG_STATUS_LISTEN", value = "0.0.0.0:8100" },
-    { name = "KONG_PLUGINS", value = "bundled" },
-    { name = "KONG_LOG_LEVEL", value = "notice" },
-    { name = "KONG_PROXY_ACCESS_LOG", value = "/dev/stdout json_combined" },
-    { name = "KONG_ADMIN_ACCESS_LOG", value = "off" },
-    { name = "KONG_PROXY_ERROR_LOG", value = "/dev/stderr" },
-    { name = "KONG_TRUSTED_IPS", value = var.vpc_cidr },
-    { name = "KONG_REAL_IP_HEADER", value = "X-Forwarded-For" },
-    { name = "KONG_REAL_IP_RECURSIVE", value = "on" },
-    { name = "KONG_NGINX_WORKER_PROCESSES", value = "1" },
-    { name = "KONG_NGINX_HTTP_LOG_FORMAT", value = "json_combined escape=json '{\"time\":\"$time_iso8601\",\"method\":\"$request_method\",\"uri\":\"$uri\",\"status\":$status,\"bytes\":$body_bytes_sent,\"duration\":$request_time,\"upstream\":\"$upstream_addr\",\"upstream_status\":\"$upstream_status\",\"request_id\":\"$request_id\"}'" },
-    { name = "TRAEFIK_HOST", value = var.traefik_host },
-  ]
+  container_environment = concat(
+    [{ name = "KONG_DATABASE", value = "off" }],
+    var.image_renders_config ? [] : [
+      { name = "KONG_DECLARATIVE_CONFIG", value = "/kong/kong.yml" },
+      { name = "KONG_PLUGINS", value = "bundled" },
+      { name = "KONG_ADMIN_LISTEN", value = "127.0.0.1:8001" },
+    ],
+    [
+      { name = "KONG_PROXY_LISTEN", value = "0.0.0.0:8000 reuseport backlog=16384" },
+      { name = "KONG_STATUS_LISTEN", value = "0.0.0.0:8100" },
+      { name = "KONG_LOG_LEVEL", value = "notice" },
+      { name = "KONG_PROXY_ACCESS_LOG", value = "/dev/stdout json_combined" },
+      { name = "KONG_ADMIN_ACCESS_LOG", value = "off" },
+      { name = "KONG_PROXY_ERROR_LOG", value = "/dev/stderr" },
+      { name = "KONG_TRUSTED_IPS", value = var.vpc_cidr },
+      { name = "KONG_REAL_IP_HEADER", value = "X-Forwarded-For" },
+      { name = "KONG_REAL_IP_RECURSIVE", value = "on" },
+      { name = "KONG_NGINX_WORKER_PROCESSES", value = "1" },
+      { name = "KONG_NGINX_HTTP_LOG_FORMAT", value = "json_combined escape=json '{\"time\":\"$time_iso8601\",\"method\":\"$request_method\",\"uri\":\"$uri\",\"status\":$status,\"bytes\":$body_bytes_sent,\"duration\":$request_time,\"upstream\":\"$upstream_addr\",\"upstream_status\":\"$upstream_status\",\"request_id\":\"$request_id\"}'" },
+      { name = "TRAEFIK_HOST", value = var.traefik_host },
+    ],
+  )
 
-  extra_container_definitions = [
+  env_bucket_arn       = var.env_bucket_arn
+  env_file_object_keys = var.env_file_object_keys
+
+  extra_container_definitions = var.image_renders_config ? [] : [
     {
       name       = "config_fetch"
       image      = var.config_fetcher_image
@@ -249,9 +256,9 @@ module "service" {
     },
   ]
 
-  ephemeral_volumes = ["kong-config"]
-  main_mount_points = [{ sourceVolume = "kong-config", containerPath = "/kong", readOnly = true }]
-  main_depends_on   = [{ containerName = "config_fetch", condition = "SUCCESS" }]
+  ephemeral_volumes = var.image_renders_config ? [] : ["kong-config"]
+  main_mount_points = var.image_renders_config ? [] : [{ sourceVolume = "kong-config", containerPath = "/kong", readOnly = true }]
+  main_depends_on   = var.image_renders_config ? [] : [{ containerName = "config_fetch", condition = "SUCCESS" }]
 
   permissions_boundary_arn = var.permissions_boundary_arn
   create_task_role_policy  = true

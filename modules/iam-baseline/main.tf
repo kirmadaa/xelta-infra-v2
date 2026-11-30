@@ -18,6 +18,13 @@ locals {
   partition   = data.aws_partition.current.partition
   repo_slug   = "${var.github_org}/${var.github_repo}"
 
+  # Application repositories (org/repo) whose deploy pipelines run in one of the
+  # approved GitHub environments and may assume the build and ECS deploy roles.
+  ci_repo_environment_subjects = [
+    for pair in setproduct(var.ci_github_repos, var.github_apply_environments) :
+    "repo:${pair[0]}:environment:${pair[1]}"
+  ]
+
   oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : "arn:${local.partition}:iam::${local.account_id}:oidc-provider/token.actions.githubusercontent.com"
 
   base_tags = merge(
@@ -160,7 +167,10 @@ data "aws_iam_policy_document" "trust_apply" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = [for e in var.github_apply_environments : "repo:${local.repo_slug}:environment:${e}"]
+      values = concat(
+        [for e in var.github_apply_environments : "repo:${local.repo_slug}:environment:${e}"],
+        local.ci_repo_environment_subjects,
+      )
     }
   }
 }
@@ -185,10 +195,10 @@ data "aws_iam_policy_document" "trust_main" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values = [
+      values = concat([
         "repo:${local.repo_slug}:ref:refs/heads/main",
         "repo:${local.repo_slug}:environment:*",
-      ]
+      ], local.ci_repo_environment_subjects)
     }
   }
 }
@@ -428,6 +438,8 @@ data "aws_iam_policy_document" "build" {
         "ecr:BatchCheckLayerAvailability",
         "ecr:BatchGetImage",
         "ecr:CompleteLayerUpload",
+        "ecr:CreateRepository",
+        "ecr:TagResource",
         "ecr:DescribeImages",
         "ecr:DescribeImageScanFindings",
         "ecr:GetDownloadUrlForLayer",
@@ -493,6 +505,13 @@ data "aws_iam_policy_document" "ecs_deploy" {
     effect    = "Allow"
     actions   = ["s3:PutObject", "s3:GetObject", "s3:ListBucket"]
     resources = ["arn:${local.partition}:s3:::${var.org}-${var.env}-*-config*", "arn:${local.partition}:s3:::${var.org}-${var.env}-*-config*/*"]
+  }
+
+  statement {
+    sid       = "ReadEnvFiles"
+    effect    = "Allow"
+    actions   = ["s3:GetObject", "s3:ListBucket"]
+    resources = ["arn:${local.partition}:s3:::${var.org}-${var.env}-*-ecs-env-*", "arn:${local.partition}:s3:::${var.org}-${var.env}-*-ecs-env-*/*"]
   }
 
   statement {

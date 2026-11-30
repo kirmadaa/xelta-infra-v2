@@ -42,6 +42,9 @@ module "kong" {
 | `max_capacity` | Autoscaling maximum. | `number` | `6` |
 | `capacity_provider_strategy` | Capacity provider strategy; default is one on-demand base task then 20/80 on-demand/Spot. | `list(object({ capacity_provider = string base = number weight = number }))` | `[ { capacity_provider = "FARGATE", base = 1, weight = 1 }, {` |
 | `tags` | Additional tags merged onto every resource. | `map(string)` | `{}` |
+| `image_renders_config` | true when kong_image is the xlt-kong image: it carries the xelta-session plugin and renders its own config from the container environment at start (docker/entrypoint.sh). The S3 kong.yml init container, its volume and the KONG_PLUGINS / KONG_DECLARATIVE_CONFIG overrides are then omitted. false keeps the stock-image flow. | `bool` | `false` |
+| `env_bucket_arn` | ARN of the regional ECS env-file bucket. With env_file_object_keys, Kong loads its environment from services/kong/<key> in this bucket. | `string` | `null` |
+| `env_file_object_keys` | Object keys, relative to services/kong/ in the env bucket, loaded as environmentFiles. | `list(string)` | `[]` |
 
 ## Outputs
 

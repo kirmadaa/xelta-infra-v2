@@ -33,6 +33,9 @@ module "iam_baseline" {
   create_oidc_provider = var.create_github_oidc_provider
   github_repo = var.github_repo
 
+  # Application repos that deploy to ECS from the environments below.
+  ci_github_repos = var.ci_github_repos
+
   # Apply and deploy roles are assumable only from these GitHub environments, so
   # the environments' required reviewers gate every change (PRD s19 "Apply").
   github_apply_environments = @@GH_ENVIRONMENTS@@

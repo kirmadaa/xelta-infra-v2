@@ -106,6 +106,7 @@ resource "aws_instance" "this" {
 
   associate_public_ip_address = false
   monitoring                  = true
+  ebs_optimized               = true
 
   metadata_options {
     http_endpoint               = "enabled"
