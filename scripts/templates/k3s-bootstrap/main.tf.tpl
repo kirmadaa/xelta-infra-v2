@@ -228,6 +228,42 @@ data "aws_iam_policy_document" "external_secrets" {
   }
 }
 
+# @@IF redis
+# ---------------------------------------------------------------------------
+# Valkey (Redis-compatible) on the k3s server: password container, and 6379 from
+# Kong and the backend to the server. The password value is written by the
+# bootstrap script on the server, never by Terraform.
+# ---------------------------------------------------------------------------
+
+data "aws_ssm_parameter" "valkey_sg" {
+  for_each = toset(["k3s_server", "ecs_kong", "ecs_backend"])
+
+  name = "${local.ssm}/security-groups/${each.value}"
+}
+
+resource "aws_secretsmanager_secret" "valkey_password" {
+  name                    = "${local.name_prefix}-valkey-password"
+  description             = "Password of the Valkey instance on the k3s server (generated on first bootstrap)"
+  kms_key_id              = local.kms_secrets_arn
+  recovery_window_in_days = 7
+
+  tags = merge(local.tags, { Name = "${local.name_prefix}-valkey-password" })
+}
+
+resource "aws_vpc_security_group_ingress_rule" "valkey_from_ecs" {
+  for_each = toset(["ecs_kong", "ecs_backend"])
+
+  security_group_id            = nonsensitive(data.aws_ssm_parameter.valkey_sg["k3s_server"].value)
+  description                  = "Valkey (6379) from ${each.value}"
+  ip_protocol                  = "tcp"
+  from_port                    = 6379
+  to_port                      = 6379
+  referenced_security_group_id = nonsensitive(data.aws_ssm_parameter.valkey_sg[each.value].value)
+
+  tags = merge(local.tags, { Name = "${local.name_prefix}-sg-k3s-server-valkey-${each.value}" })
+}
+
+# @@END
 module "bootstrap" {
   source = "../../../../modules/k3s-bootstrap"
 
@@ -247,6 +283,10 @@ module "bootstrap" {
   git_repo_url               = var.git_repo_url
   git_revision               = var.git_revision
   git_credentials_secret_arn = local.git_credentials_arn
+  # @@IF redis
+  enable_valkey              = true
+  valkey_password_secret_arn = aws_secretsmanager_secret.valkey_password.arn
+  # @@END
 
   argocd_chart_version  = var.argocd_chart_version
   argocd_image_registry = var.argocd_image_registry

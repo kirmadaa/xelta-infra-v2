@@ -69,8 +69,8 @@ ENVS = {
         layers=[
             ("network", "network-shared", set()),
             ("ecs", "ecs", {"shared_alb"}),
-            ("k3s", "k3s", set()),
-            ("k3s-bootstrap", "k3s-bootstrap", set()),
+            ("k3s", "k3s", {"redis"}),
+            ("k3s-bootstrap", "k3s-bootstrap", {"redis"}),
         ],
     ),
     "dev": dict(
@@ -85,8 +85,8 @@ ENVS = {
         layers=[
             ("network", "network", {"own_alb"}),
             ("ecs", "ecs", {"own_alb", "bootstrap"}),
-            ("k3s", "k3s", set()),
-            ("k3s-bootstrap", "k3s-bootstrap", set()),
+            ("k3s", "k3s", {"redis"}),
+            ("k3s-bootstrap", "k3s-bootstrap", {"redis"}),
         ],
     ),
 }

@@ -71,3 +71,21 @@ Setup, once:
    - `s3://xelta-dev-aps1-ecs-env-<account>/services/kong/.env` (the variables in `xlt-kong/.env.example`)
 
 Kong runs the `xlt-kong` image (`image_renders_config = true`): the image carries the `xelta-session` plugin and renders its configuration from the environment at start, so the S3 `kong.yml` init container is not used.
+
+## Valkey (Redis) on k3s for dev and prep
+
+PostgreSQL stays out of this repository. Dev and prep run one Valkey node (Redis-compatible, `valkey/valkey` 8, pinned by digest) on the k3s server; prod's data tier lives in the data repository.
+
+- `k3s` layer: adds `redis-rw.<region>.platform.internal` and `redis-ro.<region>.platform.internal` (same address as `k3s.<zone>`, the server's fixed IP).
+- `k3s-bootstrap` layer: creates the Secrets Manager container `xelta-<env>-aps1-valkey-password`, allows 6379 from the Kong and backend security groups to the k3s server, and delivers the manifest through the same SSM association as Argo CD. The server generates the password on first run, writes it to that secret and mirrors it into the `data/valkey-auth` Kubernetes Secret.
+- Runtime: a single Deployment pinned to the server node, `hostPort` 6379, AOF persistence on `/var/lib/rancher/valkey` (the persistent data volume), `maxmemory` 1gb with no eviction, auth required. In-cluster clients use `valkey.data.svc:6379`.
+
+Apply `k3s` first, then `k3s-bootstrap`. Put these in the service `.env` files:
+
+```
+REDIS_HOST=redis-rw.ap-south-1.platform.internal
+REDIS_PORT=6379
+REDIS_PASSWORD=<value of the xelta-dev-aps1-valkey-password secret>
+```
+
+Kong uses `SESSION_REDIS_HOST`, `RATELIMIT_REDIS_HOST` (and the `_PORT` pair) with `XELTA_REDIS_PASSWORD`; TLS stays off (`*_SSL=false`).
