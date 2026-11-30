@@ -154,6 +154,6 @@ jobs:
             done
             echo "--- container log tail"
             lg="/ecs/xelta-${ENV}-aps1-ecs-$svc"
-            aws logs tail "$lg" --since 60m --format short 2>&1 | tail -n 40 | cut -c1-300
+            aws logs tail "$lg" --since 90m --format short 2>&1 | grep -v 'ELB-HealthChecker' | grep -v '"Wget"' | tail -n 45 | cut -c1-320
           done
 
