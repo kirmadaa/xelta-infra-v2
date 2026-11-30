@@ -38,8 +38,10 @@ locals {
   # Dev has no ECR pull-through cache: stand-in images come straight from public ECR
   # until the application pipelines roll real ones.
   config_fetcher_image = "public.ecr.aws/aws-cli/aws-cli:${var.aws_cli_tag}"
-  kong_image           = "public.ecr.aws/docker/library/kong@sha256:e9b87ddd0e6087792586e2cbba5ce91eadcbdd3d3673249aa4606f7207408c0d"  # kong 3.9.5 (latest OSS)
-  nginx_image          = "public.ecr.aws/docker/library/nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10" # nginx 1.27-alpine
+  kong_image           = coalesce(var.kong_image, "public.ecr.aws/docker/library/kong@sha256:e9b87ddd0e6087792586e2cbba5ce91eadcbdd3d3673249aa4606f7207408c0d") # default: kong 3.9.5 (latest OSS)
+  nginx_image          = "public.ecr.aws/docker/library/nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10"                          # nginx 1.27-alpine
+  frontend_image       = coalesce(var.frontend_image, local.nginx_image)
+  backend_image        = coalesce(var.backend_image, local.nginx_image)
 
   # nginx answers 200 on every path on the service port, which satisfies the
   # container health check (/api/health, /health) and the ALB target group.
@@ -413,8 +415,8 @@ module "frontend" {
 
   task_cpu          = 256
   task_memory       = 512
-  container_image   = local.nginx_image
-  container_command = local.nginx_command["frontend"]
+  container_image   = local.frontend_image
+  container_command = var.frontend_image == "" ? local.nginx_command["frontend"] : null
   container_port    = 3000
 
   # Next.js route app/api/health/route.ts.
@@ -456,8 +458,8 @@ module "backend" {
 
   task_cpu          = 512
   task_memory       = 1024
-  container_image   = local.nginx_image
-  container_command = local.nginx_command["backend"]
+  container_image   = local.backend_image
+  container_command = var.backend_image == "" ? local.nginx_command["backend"] : null
   container_port    = 5000
 
   # app-xelta serves GET /health on port 5000 (src/server.js).
