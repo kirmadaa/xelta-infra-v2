@@ -150,6 +150,8 @@ jobs:
           TF_VAR_github_org: ${{ vars.GH_ORG || github.repository_owner }}
           TF_VAR_create_github_oidc_provider: ${{ vars.CREATE_GITHUB_OIDC_PROVIDER || 'true' }}
           TF_VAR_domain_name: ${{ vars.DOMAIN_NAME }}
+          TF_VAR_app_hostname: ${{ vars.APP_HOSTNAME }}
+          TF_VAR_api_hostname: ${{ vars.API_HOSTNAME }}
           TF_VAR_git_repo_url: ${{ vars.GITOPS_REPO_URL }}
           TF_VAR_argocd_chart_version: ${{ vars.ARGOCD_CHART_VERSION }}
           TF_VAR_frontend_image: ${{ vars.FRONTEND_IMAGE }}

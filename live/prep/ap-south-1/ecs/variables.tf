@@ -5,6 +5,18 @@ variable "domain_name" {
   type        = string
 }
 
+variable "app_hostname" {
+  description = "Full hostname of the frontend (e.g. app-dev.example.com). Empty builds it from domain_name."
+  type        = string
+  default     = ""
+}
+
+variable "api_hostname" {
+  description = "Full hostname of the API behind Kong (e.g. api-dev.example.com). Empty builds it from domain_name."
+  type        = string
+  default     = ""
+}
+
 variable "frontend_image" {
   description = "Frontend image pinned by digest. Only the first apply uses it: later releases are rolled by the deployment pipeline."
   type        = string
