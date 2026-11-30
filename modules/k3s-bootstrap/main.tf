@@ -247,9 +247,11 @@ resource "aws_ssm_association" "apply" {
   association_name            = "${local.name_prefix}-k3s-bootstrap"
   apply_only_at_cron_interval = false
 
+  # NodeGroup is set by the node module and not overridable by callers; the shared
+  # Component tag is ("k3s" in the k3s root), so it must not be used to target.
   targets {
-    key    = "tag:Component"
-    values = ["k3s-server"]
+    key    = "tag:NodeGroup"
+    values = ["${local.name_prefix}-k3s-server"]
   }
 
   # Re-apply when the server is replaced or the manifests change.
