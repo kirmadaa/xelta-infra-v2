@@ -128,6 +128,37 @@ jobs:
           done
           aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text
 
+      - name: ALB lock-down (security group rules, Cloudflare prefix list, listeners)
+        run: |
+          set +e
+          sgid=$(aws ec2 describe-security-groups --region "$REGION" \
+            --filters "Name=group-name,Values=xelta-${ENV}-aps1-sg-alb-*" --query 'SecurityGroups[0].GroupId' --output text)
+          echo "--- ALB security group: $sgid"
+          echo "--- inbound rules (expect only tcp/443 from the Cloudflare prefix list)"
+          aws ec2 describe-security-group-rules --region "$REGION" --filters "Name=group-id,Values=$sgid" \
+            --query 'SecurityGroupRules[?IsEgress==`false`].[Description,IpProtocol,FromPort,ToPort,CidrIpv4,CidrIpv6,PrefixListId,ReferencedGroupInfo.GroupId]' --output text
+          open=$(aws ec2 describe-security-group-rules --region "$REGION" --filters "Name=group-id,Values=$sgid" \
+            --query 'length(SecurityGroupRules[?IsEgress==`false` && (CidrIpv4==`0.0.0.0/0` || CidrIpv6==`::/0`)])' --output text)
+          echo "inbound rules open to the internet: $open"
+          [ "$open" = "0" ] && echo "RESULT: ALB is not open to the internet" || echo "RESULT: WARNING ALB has an open inbound rule"
+          echo "--- outbound rules"
+          aws ec2 describe-security-group-rules --region "$REGION" --filters "Name=group-id,Values=$sgid" \
+            --query 'SecurityGroupRules[?IsEgress==`true`].[Description,IpProtocol,FromPort,ToPort,CidrIpv4,ReferencedGroupInfo.GroupId]' --output text
+          echo "--- Cloudflare prefix list"
+          pl=$(aws ec2 describe-managed-prefix-lists --region "$REGION" --filters "Name=prefix-list-name,Values=xelta-${ENV}-aps1-cloudflare-ips" \
+            --query 'PrefixLists[0].[PrefixListId,State,MaxEntries,Version]' --output text)
+          echo "$pl"
+          plid=$(echo "$pl" | cut -f1)
+          aws ec2 get-managed-prefix-list-entries --region "$REGION" --prefix-list-id "$plid" --query 'Entries[].Cidr' --output text | tr '\t' '\n' | sort | head -n 40
+          echo "entries: $(aws ec2 get-managed-prefix-list-entries --region "$REGION" --prefix-list-id "$plid" --query 'length(Entries)' --output text)"
+          echo "--- ALB, listeners, default action"
+          for lb in $(aws elbv2 describe-load-balancers --region "$REGION" --query "LoadBalancers[?contains(LoadBalancerName,'xelta-${ENV}-aps1')].LoadBalancerArn" --output text); do
+            aws elbv2 describe-load-balancers --region "$REGION" --load-balancer-arns "$lb" \
+              --query 'LoadBalancers[0].[LoadBalancerName,Scheme,IpAddressType,DNSName,SecurityGroups]' --output text
+            aws elbv2 describe-listeners --region "$REGION" --load-balancer-arn "$lb" \
+              --query 'Listeners[].[Port,Protocol,SslPolicy,DefaultActions[0].Type,DefaultActions[0].FixedResponseConfig.StatusCode]' --output text
+          done
+
       - name: ECS services
         run: |
           for c in $(aws ecs list-clusters --region "$REGION" --query 'clusterArns[]' --output text); do
