@@ -45,10 +45,16 @@ variable "ecr_repository_arns" {
   default     = []
 }
 
+variable "ci_github_repos" {
+  description = "Application repositories (org/repo) whose pipelines may assume the build and ECS deploy roles from the github_apply_environments. The infra repo is always trusted."
+  type        = list(string)
+  default     = []
+}
+
 variable "ecs_deploy_role_name_patterns" {
   description = "IAM role name patterns the ECS deploy role may pass to ECS (task and execution roles)."
   type        = list(string)
-  default     = ["*-ecs-execution", "*-ecs-task-*"]
+  default     = ["*-ecs-*-execution", "*-ecs-*-task"]
 }
 
 variable "create_oidc_provider" {

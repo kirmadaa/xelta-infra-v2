@@ -23,6 +23,6 @@ variable "kong_image" {
 variable "aws_cli_tag" {
   description = "aws-cli tag served by the regional ECR pull-through cache (mirror/ecr-public/aws-cli/aws-cli), used by the Kong config-fetch init container. Verify the tag exists upstream before first apply."
   type        = string
-  default     = "2.22.0"
+  default     = "2.22.35"
 }
 

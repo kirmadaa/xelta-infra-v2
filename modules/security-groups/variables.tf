@@ -65,7 +65,7 @@ variable "frontend_port" {
 variable "backend_port" {
   description = "Port the backend container listens on."
   type        = number
-  default     = 8080
+  default     = 5000
 }
 
 variable "kong_proxy_port" {

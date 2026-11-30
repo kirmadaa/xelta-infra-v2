@@ -84,7 +84,7 @@ ENVS = {
         rule_app=10, rule_api=20,
         layers=[
             ("network", "network", {"own_alb"}),
-            ("ecs", "ecs", {"own_alb"}),
+            ("ecs", "ecs", {"own_alb", "bootstrap"}),
             ("k3s", "k3s", set()),
             ("k3s-bootstrap", "k3s-bootstrap", set()),
         ],
@@ -115,6 +115,11 @@ STATE_BUCKETS = {
     "dev": ["global", "aps1"],
 }
 GH_ENVIRONMENTS = {"prod": ["prod", "prep"], "dev": ["dev"]}
+# Application repositories whose pipelines deploy to ECS (OIDC trust in global/iam).
+CI_GITHUB_REPOS = {
+    "prod": [],
+    "dev": ["matchbest-group/app-xelta", "matchbest-group/app-xelta-frontend", "matchbest-group/xlt-kong"],
+}
 
 
 def provider_block(alias: str | None, region: str, env: str, component: str) -> str:
@@ -222,6 +227,7 @@ def render_global(env, path, template, default_region, aliases, cloudflare):
         "ENV": env, "PATH": path, "TEMPLATE": template, "PROVIDERS": providers.rstrip("\n"),
         "EXTRA_PROVIDERS": extra,
         "GH_ENVIRONMENTS": hcl_list(GH_ENVIRONMENTS[env]),
+        "CI_GITHUB_REPOS": hcl_list(CI_GITHUB_REPOS[env]),
         "STATE_BUCKET_ARNS": hcl_multiline(buckets),
     }
     files = {"terraform.tf": substitute((TEMPLATES / "_terraform-global.tf.tpl").read_text(), vals)}

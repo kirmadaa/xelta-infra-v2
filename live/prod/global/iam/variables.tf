@@ -16,3 +16,9 @@ variable "github_repo" {
   type        = string
   default     = "xelta-infra-v2"
 }
+
+variable "ci_github_repos" {
+  description = "Application repositories (org/repo) whose deploy pipelines may assume the ECR build and ECS deploy roles from the GitHub environments of this account."
+  type        = list(string)
+  default     = []
+}
