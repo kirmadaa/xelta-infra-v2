@@ -6,6 +6,10 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: data
+  labels:
+    # Valkey needs a hostPort (ECS reaches it on the server IP), a hostPath volume and a
+    # root init container; the cluster default is the restricted level, which refuses all three.
+    pod-security.kubernetes.io/enforce: privileged
 ---
 apiVersion: v1
 kind: Service
