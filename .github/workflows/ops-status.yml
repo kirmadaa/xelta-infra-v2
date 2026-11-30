@@ -137,3 +137,24 @@ jobs:
               --services $(aws ecs list-services --region "$REGION" --cluster "$c" --query 'serviceArns[]' --output text) \
               --query 'services[].[serviceName,desiredCount,runningCount,deployments[0].rolloutState]' --output text 2>/dev/null || true
           done
+
+      - name: ECS stopped tasks and container logs
+        run: |
+          set +e
+          cluster=$(aws ecs list-clusters --region "$REGION" --query 'clusterArns[]' --output text | tr '\t' '\n' | grep "xelta-${ENV}-" | head -1)
+          [ -n "$cluster" ] || exit 0
+          for svc in frontend backend kong; do
+            echo "=== $svc: service events"
+            aws ecs describe-services --region "$REGION" --cluster "$cluster" --services "xelta-${ENV}-aps1-ecs-$svc" \
+              --query 'services[0].events[:6].[createdAt,message]' --output text | cut -c1-300
+            echo "--- stopped tasks"
+            for t in $(aws ecs list-tasks --region "$REGION" --cluster "$cluster" --family "xelta-${ENV}-aps1-ecs-$svc" --desired-status STOPPED --max-items 3 --query 'taskArns[]' --output text); do
+              aws ecs describe-tasks --region "$REGION" --cluster "$cluster" --tasks "$t" \
+                --query 'tasks[0].[taskDefinitionArn,stoppedReason,containers[].[name,lastStatus,exitCode,reason]]' --output json | tr -d '\n ' ; echo
+            done
+            echo "--- container log tail"
+            lg="/ecs/xelta-${ENV}-aps1-ecs-$svc"
+            st=$(aws logs describe-log-streams --region "$REGION" --log-group-name "$lg" --order-by LastEventTime --descending --max-items 1 --query 'logStreams[0].logStreamName' --output text 2>/dev/null)
+            [ -n "$st" ] && [ "$st" != None ] && aws logs get-log-events --region "$REGION" --log-group-name "$lg" --log-stream-name "$st" --limit 25 --query 'events[].message' --output text 2>&1 | tr '\t' '\n' | cut -c1-260
+          done
+
