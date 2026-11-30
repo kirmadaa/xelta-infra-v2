@@ -441,6 +441,9 @@ data "aws_iam_policy_document" "build" {
         "ecr:CreateRepository",
         "ecr:TagResource",
         "ecr:DescribeImages",
+        "ecr:DescribeRepositories",
+        "ecr:PutLifecyclePolicy",
+        "ecr:GetLifecyclePolicy",
         "ecr:DescribeImageScanFindings",
         "ecr:GetDownloadUrlForLayer",
         "ecr:InitiateLayerUpload",
@@ -482,6 +485,7 @@ data "aws_iam_policy_document" "ecs_deploy" {
       "ecs:DescribeTasks",
       "ecs:ListTasks",
       "ecs:RegisterTaskDefinition",
+      "ecs:TagResource",
       "ecs:UpdateService",
     ]
     resources = ["*"]

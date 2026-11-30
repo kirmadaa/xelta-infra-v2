@@ -46,8 +46,8 @@ module "iam_baseline" {
   ]
 
   ecr_repository_arns = [
-    "arn:aws:ecr:us-east-2:${data.aws_caller_identity.current.account_id}:repository/apps/*",
-    "arn:aws:ecr:us-east-2:${data.aws_caller_identity.current.account_id}:repository/platform/*",
+    "arn:aws:ecr:ap-south-1:${data.aws_caller_identity.current.account_id}:repository/apps/*",
+    "arn:aws:ecr:ap-south-1:${data.aws_caller_identity.current.account_id}:repository/platform/*",
   ]
 
   tags = local.tags
