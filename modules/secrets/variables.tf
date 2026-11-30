@@ -20,11 +20,6 @@ variable "region" {
   description = "Full AWS region name (e.g. us-east-2)."
 }
 
-variable "region_short" {
-  type        = string
-  description = "Short region identifier used in resource names (e.g. use2)."
-}
-
 variable "secrets" {
   type = map(object({
     description = string

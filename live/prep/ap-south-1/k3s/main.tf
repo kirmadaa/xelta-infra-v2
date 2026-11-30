@@ -90,10 +90,9 @@ locals {
 module "secrets" {
   source = "../../../../modules/secrets"
 
-  org          = local.org
-  env          = local.env
-  region       = local.region
-  region_short = local.region_short
+  org    = local.org
+  env    = local.env
+  region = local.region
 
   secrets = {
     "k3s-join-token" = {

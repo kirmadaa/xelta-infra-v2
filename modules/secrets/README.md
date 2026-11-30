@@ -20,7 +20,6 @@ module "secrets" {
 | `org` | Organisation short-name (e.g. xelta). | `string` | **required** |
 | `env` | Deployment environment (dev \| prep \| prod). | `string` | **required** |
 | `region` | Full AWS region name (e.g. us-east-2). | `string` | **required** |
-| `region_short` | Short region identifier used in resource names (e.g. use2). | `string` | **required** |
 | `secrets` | string | `map(object({ description = string }))` | **required** |
 | `tags` | Additional tags merged onto every resource. | `map(string)` | `{}` |
 
