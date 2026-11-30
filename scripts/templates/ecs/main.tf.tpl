@@ -429,9 +429,12 @@ module "kong" {
   # @@ELSE
   # The xlt-kong image renders its config from env at start; the env comes from S3.
   image_renders_config = true
-  env_bucket_arn       = module.ecs_cluster.env_bucket_arn
   env_file_object_keys = [".env"]
   # @@END
+
+  # Always readable by the task execution role, so the xlt-kong pipeline can switch the
+  # service to an environmentFiles task definition without an infra change.
+  env_bucket_arn = module.ecs_cluster.env_bucket_arn
 
   subnet_ids           = local.private_app_subnet_ids
   security_group_ids   = [local.sg_kong]
