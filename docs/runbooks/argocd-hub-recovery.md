@@ -24,7 +24,7 @@ The Terraform `k3s-bootstrap` layer delivers Argo CD through Systems Manager, so
 ```bash
 aws ssm send-command --region ap-south-1 \
   --document-name xelta-prod-aps1-k3s-bootstrap-apply \
-  --targets Key=tag:Component,Values=k3s-server
+  --targets Key=tag:NodeGroup,Values=xelta-<env>-<short>-k3s-server
 ```
 
 ## Hub cluster is gone

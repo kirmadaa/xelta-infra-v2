@@ -115,6 +115,9 @@ STATE_BUCKETS = {
     "dev": ["global", "aps1"],
 }
 GH_ENVIRONMENTS = {"prod": ["prod", "prep"], "dev": ["dev"]}
+# Region of the registry the image pipelines push to: prod keeps the us-east-2 hub; dev pushes
+# to its own region so ECS pulls stay in-region.
+ECR_REGION = {"prod": "us-east-2", "dev": "ap-south-1"}
 # Application repositories whose pipelines deploy to ECS (OIDC trust in global/iam).
 CI_GITHUB_REPOS = {
     "prod": [],
@@ -229,6 +232,7 @@ def render_global(env, path, template, default_region, aliases, cloudflare):
         "GH_ENVIRONMENTS": hcl_list(GH_ENVIRONMENTS[env]),
         "CI_GITHUB_REPOS": hcl_list(CI_GITHUB_REPOS[env]),
         "STATE_BUCKET_ARNS": hcl_multiline(buckets),
+        "ECR_REGION": ECR_REGION[env],
     }
     files = {"terraform.tf": substitute((TEMPLATES / "_terraform-global.tf.tpl").read_text(), vals)}
     for name in ("main", "variables", "outputs"):

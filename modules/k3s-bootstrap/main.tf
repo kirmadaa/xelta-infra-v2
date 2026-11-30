@@ -187,6 +187,27 @@ data "aws_iam_policy_document" "server_bootstrap" {
     resources = [var.git_credentials_secret_arn]
   }
 
+  # Publishing the server's join token to Parameter Store (SecureString, secrets key).
+  dynamic "statement" {
+    for_each = var.join_token_secret_arn != "" ? [1] : []
+    content {
+      sid       = "PublishJoinToken"
+      effect    = "Allow"
+      actions   = ["ssm:PutParameter"]
+      resources = [var.join_token_secret_arn]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.join_token_secret_arn != "" ? [1] : []
+    content {
+      sid       = "EncryptJoinToken"
+      effect    = "Allow"
+      actions   = ["kms:Encrypt", "kms:GenerateDataKey"]
+      resources = [var.secrets_kms_key_arn]
+    }
+  }
+
   dynamic "statement" {
     for_each = var.enable_valkey ? [1] : []
     content {
@@ -247,9 +268,11 @@ resource "aws_ssm_association" "apply" {
   association_name            = "${local.name_prefix}-k3s-bootstrap"
   apply_only_at_cron_interval = false
 
+  # NodeGroup is set by the node module and not overridable by callers; the shared
+  # Component tag is ("k3s" in the k3s root), so it must not be used to target.
   targets {
-    key    = "tag:Component"
-    values = ["k3s-server"]
+    key    = "tag:NodeGroup"
+    values = ["${local.name_prefix}-k3s-server"]
   }
 
   # Re-apply when the server is replaced or the manifests change.
