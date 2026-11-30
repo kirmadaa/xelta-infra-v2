@@ -126,6 +126,9 @@ jobs:
           ARGOCD_CHART_VERSION: ${{ vars.ARGOCD_CHART_VERSION }}
         run: |
           case "$ROOT" in
+            # Dev runs stand-in images (nginx, stock Kong) until the application
+            # pipelines roll real ones, so only prep and prod need image digests.
+            live/dev/*/ecs)  need="DOMAIN_NAME" ;;
             */ecs)           need="DOMAIN_NAME FRONTEND_IMAGE BACKEND_IMAGE KONG_IMAGE" ;;
             */k3s-bootstrap) need="GITOPS_REPO_URL ARGOCD_CHART_VERSION" ;;
             *)               need="" ;;
@@ -137,6 +140,7 @@ jobs:
             exit 1
           fi
           for v in FRONTEND_IMAGE BACKEND_IMAGE KONG_IMAGE; do
+            [ -z "${!v}" ] && continue
             case "$ROOT" in */ecs) printf '%s' "${!v}" | grep -Eq '@sha256:[a-f0-9]{64}$' || { echo "::error::$v must be pinned by digest (...@sha256:<64 hex>)"; exit 1; } ;; esac
           done
 
