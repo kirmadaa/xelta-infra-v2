@@ -187,6 +187,27 @@ data "aws_iam_policy_document" "server_bootstrap" {
     resources = [var.git_credentials_secret_arn]
   }
 
+  # Publishing the server's join token to Parameter Store (SecureString, secrets key).
+  dynamic "statement" {
+    for_each = var.join_token_secret_arn != "" ? [1] : []
+    content {
+      sid       = "PublishJoinToken"
+      effect    = "Allow"
+      actions   = ["ssm:PutParameter"]
+      resources = [var.join_token_secret_arn]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.join_token_secret_arn != "" ? [1] : []
+    content {
+      sid       = "EncryptJoinToken"
+      effect    = "Allow"
+      actions   = ["kms:Encrypt", "kms:GenerateDataKey"]
+      resources = [var.secrets_kms_key_arn]
+    }
+  }
+
   dynamic "statement" {
     for_each = var.enable_valkey ? [1] : []
     content {

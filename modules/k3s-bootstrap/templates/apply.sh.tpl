@@ -21,7 +21,8 @@ JOIN_CUR=$(aws ssm get-parameter --region "$REGION" --name "$JOIN_NAME" --with-d
   --query Parameter.Value --output text 2>/dev/null || true)
 if { [ -z "$JOIN_CUR" ] || [ "$JOIN_CUR" = "None" ]; } && [ -s /var/lib/rancher/k3s/server/token ]; then
   aws ssm put-parameter --region "$REGION" --name "$JOIN_NAME" --type SecureString \
-    --key-id "${secrets_key}" --value "$(sed 's/.*://' /var/lib/rancher/k3s/server/token)" --overwrite >/dev/null
+    --key-id "${secrets_key}" --value "$(sed 's/.*://' /var/lib/rancher/k3s/server/token)" --overwrite >/dev/null \
+    || echo "WARN: could not publish the join token to Parameter Store" >&2
 fi
 %{ endif ~}
 
