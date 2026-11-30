@@ -38,8 +38,8 @@ module "k3s_bootstrap" {
 | `is_hub` | True for the ap-south-1 hub. Adds the hub label that its ApplicationSet selects on. | `bool` | `false` |
 | `addon_roles` | IRSA roles for cluster add-ons, keyed by add-on name (cloud-controller-manager, ebs-csi, cluster-autoscaler, node-termination-handler, external-secrets, ...). Policies are supplied by the caller so each stays least-privilege. | `map(object({ namespace = string service_account = string policy_json = string }))` | `{}` |
 | `tags` | Additional tags merged onto every resource. | `map(string)` | `{}` |
-| `enable_valkey` | Run a single Valkey (Redis-compatible) instance on the k3s server (dev and prep). The apply script generates the password into valkey_password_secret_arn and creates the in-cluster Secret. | `bool` | `false` |
-| `valkey_password_secret_arn` | Secrets Manager secret (empty container) that holds the Valkey password. Required when enable_valkey is true. | `string` | `null` |
+| `enable_valkey` | Run a single Valkey (Redis-compatible) instance on the k3s server (dev and prep). The apply script reads or generates the password in the env bucket and creates the in-cluster Secret. | `bool` | `false` |
+| `valkey_env_bucket` | Name of the regional ECS env-file bucket. The Valkey password lives in services/valkey/.env there (REDIS_PASSWORD=...); the server generates it on first bootstrap if the object is missing. Required when enable_valkey is true. | `string` | `null` |
 | `valkey_image` | Valkey image pinned by digest (multi-arch: the k3s server is arm64). | `string` | `"public.ecr.aws/valkey/valkey@sha256:9971099af41c36e887aabdf` |
 | `valkey_maxmemory` | Valkey maxmemory (eviction is off; writes fail at the limit rather than dropping sessions or queue jobs). | `string` | `"1gb"` |
 

@@ -35,15 +35,16 @@ print(json.dumps(secret))' | /usr/local/bin/k3s kubectl apply -f -
 fi
 
 %{ if valkey_enabled ~}
-# Valkey: the password is generated once into Secrets Manager (never in Terraform)
-# and mirrored into the in-cluster Secret on every run.
+# Valkey: the password lives in the env bucket (services/valkey/.env, REDIS_PASSWORD=...),
+# like every other .env. It is generated once if the object is missing, and mirrored
+# into the in-cluster Secret on every run. Nothing goes through Terraform state.
 KUBECTL="/usr/local/bin/k3s kubectl"
 $KUBECTL create namespace data --dry-run=client -o yaml | $KUBECTL apply -f -
-VPW=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "${valkey_secret_arn}" \
-  --query SecretString --output text 2>/dev/null || true)
-if [ -z "$VPW" ] || [ "$VPW" = "None" ]; then
+VALKEY_ENV="s3://${valkey_env_bucket}/services/valkey/.env"
+VPW=$(aws s3 cp --region "$REGION" "$VALKEY_ENV" - 2>/dev/null | sed -n 's/^REDIS_PASSWORD=//p' | head -1 || true)
+if [ -z "$VPW" ]; then
   VPW=$(openssl rand -hex 24)
-  aws secretsmanager put-secret-value --region "$REGION" --secret-id "${valkey_secret_arn}" --secret-string "$VPW" >/dev/null
+  printf 'REDIS_PASSWORD=%s\n' "$VPW" | aws s3 cp --region "$REGION" - "$VALKEY_ENV" >/dev/null
 fi
 $KUBECTL -n data create secret generic valkey-auth --from-literal=password="$VPW" --dry-run=client -o yaml | $KUBECTL apply -f -
 aws s3 cp --region "$REGION" "s3://${bucket}/${prefix}/valkey.yaml" "$MANIFESTS/15-valkey.yaml"

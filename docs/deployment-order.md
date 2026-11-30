@@ -77,7 +77,7 @@ Kong runs the `xlt-kong` image (`image_renders_config = true`): the image carrie
 PostgreSQL stays out of this repository. Dev and prep run one Valkey node (Redis-compatible, `valkey/valkey` 8, pinned by digest) on the k3s server; prod's data tier lives in the data repository.
 
 - `k3s` layer: adds `redis-rw.<region>.platform.internal` and `redis-ro.<region>.platform.internal` (same address as `k3s.<zone>`, the server's fixed IP).
-- `k3s-bootstrap` layer: creates the Secrets Manager container `xelta-<env>-aps1-valkey-password`, allows 6379 from the Kong and backend security groups to the k3s server, and delivers the manifest through the same SSM association as Argo CD. The server generates the password on first run, writes it to that secret and mirrors it into the `data/valkey-auth` Kubernetes Secret.
+- `k3s-bootstrap` layer: needs the `ecs` layer applied first (it reads the env bucket name), allows 6379 from the Kong and backend security groups to the k3s server, and delivers the manifest through the same SSM association as Argo CD. The password is kept like every other env file, in the ECS env bucket at `services/valkey/.env` (`REDIS_PASSWORD=...`). Create that object yourself to choose the password, or let the server generate it on first run. It is mirrored into the `data/valkey-auth` Kubernetes Secret on every run. No Secrets Manager is used.
 - Runtime: a single Deployment pinned to the server node, `hostPort` 6379, AOF persistence on `/var/lib/rancher/valkey` (the persistent data volume), `maxmemory` 1gb with no eviction, auth required. In-cluster clients use `valkey.data.svc:6379`.
 
 Apply `k3s` first, then `k3s-bootstrap`. Put these in the service `.env` files:
@@ -85,7 +85,7 @@ Apply `k3s` first, then `k3s-bootstrap`. Put these in the service `.env` files:
 ```
 REDIS_HOST=redis-rw.ap-south-1.platform.internal
 REDIS_PORT=6379
-REDIS_PASSWORD=<value of the xelta-dev-aps1-valkey-password secret>
+REDIS_PASSWORD=<the value in s3://xelta-<env>-aps1-ecs-env-<account>/services/valkey/.env>
 ```
 
 Kong uses `SESSION_REDIS_HOST`, `RATELIMIT_REDIS_HOST` (and the `_PORT` pair) with `XELTA_REDIS_PASSWORD`; TLS stays off (`*_SSL=false`).
