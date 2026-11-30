@@ -35,7 +35,7 @@ variable "server_private_ip" {
 
 variable "join_token_secret_arn" {
   type        = string
-  description = "Secrets Manager secret that holds the cluster join token."
+  description = "ARN of the SecureString parameter that holds the cluster join token."
 }
 
 variable "subnet_ids" {

@@ -172,11 +172,11 @@ resource "aws_kms_alias" "logs" {
 }
 
 # ---------------------------------------------------------------------------
-# KMS CMK — secrets  (Secrets Manager)
+# KMS CMK — secrets  (SSM SecureString parameters)
 # ---------------------------------------------------------------------------
 
 resource "aws_kms_key" "secrets" {
-  description             = "${local.name_prefix} secrets encryption key (Secrets Manager)"
+  description             = "${local.name_prefix} secrets encryption key (SSM SecureString parameters)"
   deletion_window_in_days = var.deletion_window_in_days
   enable_key_rotation     = var.enable_key_rotation
   policy                  = local.key_policy
@@ -237,7 +237,7 @@ resource "aws_ssm_parameter" "secrets_key_arn" {
   name        = "${local.ssm_prefix}/secrets"
   type        = "String"
   value       = aws_kms_key.secrets.arn
-  description = "KMS key ARN for Secrets Manager in ${local.name_prefix}"
+  description = "KMS key ARN for SecureString parameters in ${local.name_prefix}"
   tags        = local.base_tags
 }
 

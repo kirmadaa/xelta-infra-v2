@@ -14,7 +14,7 @@ output "logs_key_arn" {
 }
 
 output "secrets_key_arn" {
-  description = "ARN of the CMK that encrypts Secrets Manager secrets and SSM SecureStrings."
+  description = "ARN of the CMK that encrypts SSM SecureString parameters."
   value       = aws_kms_key.secrets.arn
 }
 

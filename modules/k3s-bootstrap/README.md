@@ -27,10 +27,10 @@ module "k3s_bootstrap" {
 | `oidc_issuer_url` | Issuer URL of the cluster's service-account tokens (from k3s-server). | `string` | **required** |
 | `permissions_boundary_arn` | Permission boundary for the add-on roles. | `string` | **required** |
 | `kms_key_arn` | Regional data KMS key (bootstrap bucket). | `string` | **required** |
-| `secrets_kms_key_arn` | KMS key that encrypts Secrets Manager secrets; add-on roles that read secrets may decrypt with it. | `string` | **required** |
+| `secrets_kms_key_arn` | KMS key that encrypts SecureString parameters; add-on roles that read secrets may decrypt with it. | `string` | **required** |
 | `git_repo_url` | HTTPS URL of the GitOps repository Argo CD reconciles. | `string` | **required** |
 | `git_revision` | Branch or tag the root Application tracks. | `string` | `"main"` |
-| `git_credentials_secret_arn` | Secrets Manager secret with a read-only GitHub App or deploy key (JSON: {\"username\":..., \"password\":...} or {\"sshPrivateKey\":...}). Empty value is allowed for public repositories. | `string` | **required** |
+| `git_credentials_secret_arn` | ARN of the SecureString parameter with a read-only GitHub token or deploy key (JSON: {\"username\":..., \"password\":...} or {\"sshPrivateKey\":...}). The parameter may be absent for public repositories. | `string` | **required** |
 | `argocd_chart_version` | Pinned argo-cd Helm chart version. | `string` | **required** |
 | `argocd_image_registry` | Regional ECR mirror host that serves the Argo CD images through pull-through cache (e.g. <acct>.dkr.ecr.<region>.amazonaws.com/mirror/quay). Empty uses upstream defaults. | `string` | `""` |
 | `argocd_admin_enabled` | Keep the local admin account. Set false once OIDC single sign-on works (PRD s13). | `bool` | `true` |
@@ -42,6 +42,7 @@ module "k3s_bootstrap" {
 | `valkey_env_bucket` | Name of the regional ECS env-file bucket. The Valkey password lives in services/valkey/.env there (REDIS_PASSWORD=...); the server generates it on first bootstrap if the object is missing. Required when enable_valkey is true. | `string` | `null` |
 | `valkey_image` | Valkey image pinned by digest (multi-arch: the k3s server is arm64). | `string` | `"public.ecr.aws/valkey/valkey@sha256:9971099af41c36e887aabdf` |
 | `valkey_maxmemory` | Valkey maxmemory (eviction is off; writes fail at the limit rather than dropping sessions or queue jobs). | `string` | `"1gb"` |
+| `join_token_secret_arn` | ARN of the join-token SecureString parameter. When set, the bootstrap script publishes the server's current token there if the parameter does not exist yet (migration and recovery). | `string` | `null` |
 
 ## Outputs
 

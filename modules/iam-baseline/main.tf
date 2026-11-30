@@ -257,13 +257,13 @@ data "aws_iam_policy_document" "plan_state" {
     }
   }
 
-  # Plans read secret metadata, never secret values. SSM parameters stay readable
-  # because layers discover each other through /platform/tf/* parameters.
+  # Plans never read secret values. Layers still discover each other through the
+  # plain /platform/tf/* parameters; SecureStrings live under /platform/secret/*.
   statement {
     sid       = "DenySecretValues"
     effect    = "Deny"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = ["arn:${local.partition}:secretsmanager:*:${local.account_id}:secret:*"]
+    actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
+    resources = ["arn:${local.partition}:ssm:*:${local.account_id}:parameter/platform/secret/*"]
   }
 }
 

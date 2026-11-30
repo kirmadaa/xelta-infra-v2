@@ -37,7 +37,7 @@ module "ec2_single_node" {
 | `data_volume_throughput` | Provisioned throughput in MiB/s of the gp3 data volume. | `number` | `125` |
 | `data_mount_path` | Directory where the data volume is mounted. | `string` | **required** |
 | `kms_key_arn` | KMS key ARN that encrypts the root and data volumes. | `string` | **required** |
-| `user_data` | Shell script run after the data volume is mounted. It receives no secrets; fetch them from Secrets Manager at boot. | `string` | **required** |
+| `user_data` | Shell script run after the data volume is mounted. It receives no secrets; fetch them from Parameter Store (SecureString) at boot. | `string` | **required** |
 | `health_check_grace_period` | Seconds after launch before ASG health checks can replace the instance. | `number` | `600` |
 | `tags` | Additional tags merged onto every resource. | `map(string)` | `{}` |
 

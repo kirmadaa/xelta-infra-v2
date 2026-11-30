@@ -56,7 +56,7 @@ data "aws_iam_policy_document" "agent" {
   statement {
     sid       = "ReadJoinToken"
     effect    = "Allow"
-    actions   = ["secretsmanager:GetSecretValue"]
+    actions   = ["ssm:GetParameter"]
     resources = [var.join_token_secret_arn]
   }
 

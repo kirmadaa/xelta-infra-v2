@@ -1,7 +1,8 @@
 # -----------------------------------------------------------------------------
 # modules/secrets/variables.tf
-# Secrets Manager containers only. Values are written by the workload that owns
-# them (the k3s server, CI, an operator) so they never enter Terraform state.
+# SecureString parameter names only (no Secrets Manager). Values are written by the
+# workload that owns them (the k3s server, CI, an operator) so they never enter
+# Terraform state.
 # -----------------------------------------------------------------------------
 
 variable "org" {
@@ -19,23 +20,11 @@ variable "region" {
   description = "Full AWS region name (e.g. us-east-2)."
 }
 
-variable "region_short" {
-  type        = string
-  description = "Short region identifier used in resource names (e.g. use2)."
-}
-
-variable "kms_key_arn" {
-  type        = string
-  description = "KMS key ARN that encrypts every secret created by this module."
-}
-
 variable "secrets" {
   type = map(object({
-    description     = string
-    recovery_window = optional(number, 30)
-    replica_regions = optional(list(string), [])
+    description = string
   }))
-  description = "Secret containers keyed by short name (e.g. k3s-join-token). Created empty; the name becomes /<org>/<env>/<region_short>/<key>."
+  description = "Secret keys (e.g. k3s-join-token). Each maps to the SecureString parameter /platform/secret/<env>/<region>/<key>; the parameter is created by its owner."
 }
 
 variable "tags" {

@@ -12,12 +12,26 @@ for i in $(seq 1 60); do
   sleep 10
 done
 
+%{ if join_token_arn != "" ~}
+# Publish the server's join token to Parameter Store when the parameter is missing
+# (first run after moving the token to Parameter Store, or after the parameter was deleted).
+JOIN_PARAM="${join_token_arn}"
+JOIN_NAME="/$${JOIN_PARAM#*:parameter/}"
+JOIN_CUR=$(aws ssm get-parameter --region "$REGION" --name "$JOIN_NAME" --with-decryption \
+  --query Parameter.Value --output text 2>/dev/null || true)
+if { [ -z "$JOIN_CUR" ] || [ "$JOIN_CUR" = "None" ]; } && [ -s /var/lib/rancher/k3s/server/token ]; then
+  aws ssm put-parameter --region "$REGION" --name "$JOIN_NAME" --type SecureString \
+    --key-id "${secrets_key}" --value "$(sed 's/.*://' /var/lib/rancher/k3s/server/token)" --overwrite >/dev/null
+fi
+%{ endif ~}
+
 mkdir -p "$MANIFESTS"
 aws s3 cp --region "$REGION" "s3://${bucket}/${prefix}/argocd.yaml" "$MANIFESTS/10-argocd.yaml"
 
-# Git credentials come from Secrets Manager at apply time and never touch Terraform.
-CREDS=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "${git_secret_arn}" \
-  --query SecretString --output text 2>/dev/null || true)
+# Git credentials come from Parameter Store (SecureString) at apply time and never touch Terraform.
+GIT_PARAM="${git_secret_arn}"
+CREDS=$(aws ssm get-parameter --region "$REGION" --name "/$${GIT_PARAM#*:parameter/}" --with-decryption \
+  --query Parameter.Value --output text 2>/dev/null || true)
 if [ -n "$CREDS" ] && [ "$CREDS" != "None" ]; then
   /usr/local/bin/k3s kubectl -n argocd get ns argocd >/dev/null 2>&1 || sleep 30
   printf '%s' "$CREDS" | python3 -c '
