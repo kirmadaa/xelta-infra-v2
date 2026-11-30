@@ -9,8 +9,9 @@ REGION="${region}"
 mkdir -p /etc/rancher/k3s /var/lib/rancher/credentialprovider/bin
 chmod 700 /etc/rancher/k3s
 
-JOIN_TOKEN=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "${join_token_secret_arn}" \
-  --query SecretString --output text)
+JOIN_PARAM="${join_token_secret_arn}"
+JOIN_TOKEN=$(aws ssm get-parameter --region "$REGION" --name "/$${JOIN_PARAM#*:parameter/}" --with-decryption \
+  --query Parameter.Value --output text)
 
 cat > /var/lib/rancher/credentialprovider/config.yaml <<'CRED'
 apiVersion: kubelet.config.k8s.io/v1

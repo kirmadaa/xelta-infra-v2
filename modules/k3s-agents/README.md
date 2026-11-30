@@ -23,7 +23,7 @@ module "k3s_agents" {
 | `region_short` | Short region identifier used in resource names (e.g. use2). | `string` | **required** |
 | `cluster_name` | k3s cluster name; used in the cluster-autoscaler discovery tags. | `string` | **required** |
 | `server_private_ip` | Fixed private IP of the k3s server that agents join on port 6443. | `string` | **required** |
-| `join_token_secret_arn` | Secrets Manager secret that holds the cluster join token. | `string` | **required** |
+| `join_token_secret_arn` | ARN of the SecureString parameter that holds the cluster join token. | `string` | **required** |
 | `subnet_ids` | Private Kubernetes subnet IDs across which agents are spread. | `list(string)` | **required** |
 | `security_group_ids` | Security group IDs attached to agents (k3s-agent group). | `list(string)` | **required** |
 | `ami_id` | arm64 AMI for agents. | `string` | **required** |

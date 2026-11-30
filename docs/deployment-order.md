@@ -40,7 +40,7 @@ The first pass is run from a workstation or a one-off pipeline because later ste
 3. `live/prod/{ap-south-1,eu-north-1,us-east-2}/network`.
 4. `live/prod/global/ecr` and `live/prod/connectivity`. Run `scripts/update-cloudflare-ips.sh prod` once if the prefix lists were created with a stale range set.
 5. `live/prod/*/k3s`, and `live/prod/*/ecs`. Before `ecs`: mirror the aws-cli image through the pull-through cache (`docker pull <acct>.dkr.ecr.<region>.amazonaws.com/mirror/ecr-public/aws-cli/aws-cli:<tag>` once per region), push the Kong image to `platform/kong`, and pass the image digests.
-6. Populate the GitOps credential secret printed by the `k3s` layer (`gitops-repo-credentials`), then `live/prod/*/k3s-bootstrap`. The bootstrap runs on the server through Systems Manager; follow it with `aws ssm list-command-invocations`.
+6. Populate the GitOps credential parameter printed by the `k3s` layer (`gitops_credentials_secret_arn`; `aws ssm put-parameter --name /platform/secret/<env>/<region>/gitops-repo-credentials --type SecureString --key-id <secrets key> --value '{"username":"...","password":"..."}'`; skip for a public repo), then `live/prod/*/k3s-bootstrap`. The bootstrap runs on the server through Systems Manager; follow it with `aws ssm list-command-invocations`.
 7. `live/prod/*/observability`.
 8. In Cloudflare, by hand: add the proxied app and API records (or a load balancer) pointing at each regional ALB DNS name. This repository does not manage Cloudflare.
 

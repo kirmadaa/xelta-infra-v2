@@ -33,7 +33,7 @@ PURPOSE = {
     "k3s-server": ("The k3s server: single-node ASG, hardened k3s configuration, hourly etcd snapshots to S3 and a self-hosted OIDC issuer for IRSA.", "PRD s9"),
     "k3s-agents": ("Spot-only agent ASG from zero, the Node Termination Handler queue and the Lambda that adds an agent when the utilisation alert fires.", "PRD s9, s10"),
     "k3s-bootstrap": ("Argo CD and the root Application delivered through Systems Manager, plus the IRSA roles for the platform add-ons.", "PRD s13, s19"),
-    "secrets": ("Secrets Manager containers encrypted with the regional key. Values are never set by Terraform.", "PRD s15, s19"),
+    "secrets": ("Names and ARNs of the SecureString parameters (/platform/secret/<env>/<region>/<key>) that hold secrets. Terraform creates no parameter and never sees a value.", "PRD s15, s19"),
     "observability-infra": ("Loki and Tempo buckets, IRSA roles for the observability add-ons, the alert topic and the CloudWatch alarms that keep working when the k3s server is down.", "PRD s18"),
     "dr-automation": ("The Lambda that switches an ECS service to on-demand Fargate when Spot capacity cannot place tasks.", "PRD s7, s20"),
     "jump-host": ("A private, Systems Manager-only instance for reaching the k3s API and nodes: no public address, no key pair, no inbound rule.", "PRD s15"),

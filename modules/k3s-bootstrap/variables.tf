@@ -60,7 +60,7 @@ variable "kms_key_arn" {
 
 variable "secrets_kms_key_arn" {
   type        = string
-  description = "KMS key that encrypts Secrets Manager secrets; add-on roles that read secrets may decrypt with it."
+  description = "KMS key that encrypts SecureString parameters; add-on roles that read secrets may decrypt with it."
 }
 
 variable "git_repo_url" {
@@ -76,7 +76,7 @@ variable "git_revision" {
 
 variable "git_credentials_secret_arn" {
   type        = string
-  description = "Secrets Manager secret with a read-only GitHub App or deploy key (JSON: {\"username\":..., \"password\":...} or {\"sshPrivateKey\":...}). Empty value is allowed for public repositories."
+  description = "ARN of the SecureString parameter with a read-only GitHub token or deploy key (JSON: {\"username\":..., \"password\":...} or {\"sshPrivateKey\":...}). The parameter may be absent for public repositories."
 }
 
 variable "argocd_chart_version" {
@@ -146,4 +146,10 @@ variable "valkey_maxmemory" {
   type        = string
   description = "Valkey maxmemory (eviction is off; writes fail at the limit rather than dropping sessions or queue jobs)."
   default     = "1gb"
+}
+
+variable "join_token_secret_arn" {
+  type        = string
+  description = "ARN of the join-token SecureString parameter. When set, the bootstrap script publishes the server's current token there if the parameter does not exist yet (migration and recovery)."
+  default     = null
 }

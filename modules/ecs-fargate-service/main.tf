@@ -146,7 +146,7 @@ data "aws_iam_policy_document" "execution" {
     content {
       sid       = "ReadInjectedSecrets"
       effect    = "Allow"
-      actions   = ["secretsmanager:GetSecretValue", "ssm:GetParameters", "ssm:GetParameter"]
+      actions   = ["ssm:GetParameters", "ssm:GetParameter"]
       resources = var.execution_secret_arns
     }
   }

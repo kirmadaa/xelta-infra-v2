@@ -113,7 +113,7 @@ variable "kms_key_arn" {
 
 variable "user_data" {
   type        = string
-  description = "Shell script run after the data volume is mounted. It receives no secrets; fetch them from Secrets Manager at boot."
+  description = "Shell script run after the data volume is mounted. It receives no secrets; fetch them from Parameter Store (SecureString) at boot."
 }
 
 variable "health_check_grace_period" {

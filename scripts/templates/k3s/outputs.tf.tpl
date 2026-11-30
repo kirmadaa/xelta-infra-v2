@@ -21,12 +21,12 @@ output "oidc_issuer_url" {
 }
 
 output "join_token_secret_arn" {
-  description = "Secrets Manager ARN of the cluster join token."
+  description = "SecureString parameter ARN of the cluster join token."
   value       = module.secrets.secret_arns["k3s-join-token"]
 }
 
 output "gitops_credentials_secret_arn" {
-  description = "Secrets Manager ARN to populate with the GitOps repository credential before the bootstrap layer runs."
+  description = "SecureString parameter ARN to populate with the GitOps repository credential before the bootstrap layer runs."
   value       = module.secrets.secret_arns["gitops-repo-credentials"]
 }
 

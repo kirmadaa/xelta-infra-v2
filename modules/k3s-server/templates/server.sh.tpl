@@ -2,18 +2,26 @@
 REGION="${region}"
 FIXED_IP="${fixed_ip}"
 SECRET_ARN="${join_token_secret_arn}"
+SECRET_NAME="/$${SECRET_ARN#*:parameter/}"
+SECRETS_KEY="${secrets_kms_key_arn}"
 
 mkdir -p /etc/rancher/k3s /var/lib/rancher/credentialprovider/bin
 chmod 700 /etc/rancher/k3s
 
-# Join token: generated here on first boot and kept in Secrets Manager, never in
-# Terraform state. Later boots (replacement servers) reuse the stored value.
-TOKEN_VALUE=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "$SECRET_ARN" \
-  --query SecretString --output text 2>/dev/null || true)
+# Join token: generated here on first boot and kept in Parameter Store (SecureString,
+# Standard tier), never in Terraform state. Later boots (replacement servers) reuse
+# the stored value; if the parameter is missing but the data volume already holds a
+# token, that one is published so existing agents keep working.
+TOKEN_VALUE=$(aws ssm get-parameter --region "$REGION" --name "$SECRET_NAME" --with-decryption \
+  --query Parameter.Value --output text 2>/dev/null || true)
 if [ -z "$TOKEN_VALUE" ] || [ "$TOKEN_VALUE" = "None" ]; then
-  TOKEN_VALUE=$(openssl rand -hex 32)
-  aws secretsmanager put-secret-value --region "$REGION" --secret-id "$SECRET_ARN" \
-    --secret-string "$TOKEN_VALUE" >/dev/null
+  if [ -s /var/lib/rancher/k3s/server/token ]; then
+    TOKEN_VALUE=$(sed 's/.*://' /var/lib/rancher/k3s/server/token)
+  else
+    TOKEN_VALUE=$(openssl rand -hex 32)
+  fi
+  aws ssm put-parameter --region "$REGION" --name "$SECRET_NAME" --type SecureString \
+    --key-id "$SECRETS_KEY" --value "$TOKEN_VALUE" --overwrite >/dev/null
 fi
 
 cat > /etc/rancher/k3s/audit-policy.yaml <<'AUDIT'

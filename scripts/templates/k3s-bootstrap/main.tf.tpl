@@ -44,6 +44,7 @@ data "aws_ssm_parameter" "inputs" {
     "k3s/agents_asg_name",
     "k3s/nth_queue_arn",
     "secrets/gitops-repo-credentials",
+    "secrets/k3s-join-token",
   ])
 
   name = "${local.ssm}/${each.value}"
@@ -58,6 +59,7 @@ locals {
   agents_asg_name     = nonsensitive(data.aws_ssm_parameter.inputs["k3s/agents_asg_name"].value)
   nth_queue_arn       = nonsensitive(data.aws_ssm_parameter.inputs["k3s/nth_queue_arn"].value)
   git_credentials_arn = nonsensitive(data.aws_ssm_parameter.inputs["secrets/gitops-repo-credentials"].value)
+  join_token_arn      = nonsensitive(data.aws_ssm_parameter.inputs["secrets/k3s-join-token"].value)
 }
 
 # ---------------------------------------------------------------------------
@@ -204,15 +206,8 @@ data "aws_iam_policy_document" "nth" {
   }
 }
 
-# External Secrets Operator: this environment's secrets and parameters, local region only.
+# External Secrets Operator: this environment's Parameter Store entries, local region only.
 data "aws_iam_policy_document" "external_secrets" {
-  statement {
-    sid       = "ReadSecrets"
-    effect    = "Allow"
-    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
-    resources = ["arn:${local.partition}:secretsmanager:${local.region}:${local.account}:secret:${local.org}/${local.env}/*"]
-  }
-
   statement {
     sid       = "ReadParameters"
     effect    = "Allow"
@@ -279,6 +274,7 @@ module "bootstrap" {
   git_repo_url               = var.git_repo_url
   git_revision               = var.git_revision
   git_credentials_secret_arn = local.git_credentials_arn
+  join_token_secret_arn      = local.join_token_arn
   # @@IF redis
   enable_valkey              = true
   valkey_env_bucket          = nonsensitive(data.aws_ssm_parameter.env_bucket.value)

@@ -35,7 +35,7 @@ skip-check:
 
   # --- Findings reviewed and accepted (each is a false positive or a stated decision) ---
   # SSM parameters carry ARNs, IDs and subnet lists between layers, never secrets
-  # (secrets live in Secrets Manager under the secrets CMK). SecureString adds cost
+  # (secrets live in Parameter Store as SecureString under the secrets CMK). SecureString adds cost
   # and a KMS dependency on every layer read for no confidentiality gain.
   - CKV2_AWS_34
   # App log retention is 14 days for ECS tasks (PRD s16); 90 days where audit logs
@@ -81,7 +81,7 @@ skip-check:
   - CKV2_AWS_10
   - CKV_AWS_252
   # Lambda environment holds no secrets; the join token and credentials stay in
-  # Secrets Manager. Container Insights is off by PRD s16 (cost).
+  # Parameter Store. Container Insights is off by PRD s16 (cost).
   - CKV_AWS_173
   - CKV_AWS_65
   # OIDC distribution serves two public documents: no geo restriction or default

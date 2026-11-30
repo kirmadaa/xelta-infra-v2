@@ -50,7 +50,7 @@ One root holds one layer; one state file per environment, region and layer. The 
 | Dependencies | Layers publish to `/platform/tf/<env>/<region>/<layer>/*` in Parameter Store; no root reads another's state |
 | Names | `<org>-<env>-<region_short>-<component>-<qualifier>` (`xelta-prod-aps1-ecs-backend`) |
 | Tags | `Project`, `Environment`, `Region`, `Component`, `Owner`, `CostCenter`, `ManagedBy`, `Repository` via provider `default_tags` |
-| Secrets | No secret values in variables, state or plan output. Secrets Manager containers are created empty; the k3s join token is generated on the server; Git credentials and env files are written by operators and CI |
+| Secrets | No secret values in variables, state or plan output. Secrets live in Parameter Store as SecureString (Standard tier) under `/platform/secret/<env>/<region>/`, created by their owner, never by Terraform and never in Secrets Manager; the k3s join token is generated on the server; Git credentials and env files are written by operators and CI |
 | IAM | No users or long-lived keys. GitHub OIDC; plan role read-only; apply role limited to environments with required reviewers and to roles that carry the permission boundary; one execution and one task role per ECS service; IRSA per Kubernetes service account |
 | Network | Only the ALB and NAT have public addresses; no SSH (Session Manager only); IMDSv2 with hop limit 1; TLS 1.2 or later; default security group has no rules |
 | Encryption | Customer-managed KMS keys (data, logs, secrets, state) with rotation; EBS encryption by default on |

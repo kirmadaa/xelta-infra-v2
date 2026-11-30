@@ -325,7 +325,7 @@ data "aws_iam_policy_document" "server" {
   statement {
     sid       = "JoinToken"
     effect    = "Allow"
-    actions   = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue", "secretsmanager:DescribeSecret"]
+    actions   = ["ssm:GetParameter", "ssm:PutParameter"]
     resources = [var.join_token_secret_arn]
   }
 
@@ -385,6 +385,7 @@ module "node" {
     region                      = var.region
     fixed_ip                    = var.fixed_private_ip
     join_token_secret_arn       = var.join_token_secret_arn
+    secrets_kms_key_arn         = var.secrets_kms_key_arn
     psa_namespaces              = join(", ", [for n in var.psa_exempt_namespaces : "\"${n}\""])
     tls_sans                    = join(", ", [for s in local.tls_sans : "\"${s}\""])
     pod_cidr                    = var.pod_cidr

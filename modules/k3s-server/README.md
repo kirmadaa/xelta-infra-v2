@@ -36,7 +36,7 @@ module "k3s_server" {
 | `service_cidr` | Service CIDR (--service-cidr), unique per region (PRD s6). | `string` | **required** |
 | `private_dns_name` | Private DNS name of the server (k3s.<region>.platform.internal); added to the API certificate SANs. | `string` | **required** |
 | `additional_tls_sans` | Extra SANs for the API server certificate. | `list(string)` | `[]` |
-| `join_token_secret_arn` | Secrets Manager secret holding the cluster join token. The server generates the value on first boot; Terraform never sees it. | `string` | **required** |
+| `join_token_secret_arn` | ARN of the SecureString parameter holding the cluster join token. The server generates the value on first boot; Terraform never sees it. | `string` | **required** |
 | `etcd_snapshot_bucket_name` | Name of the versioned, encrypted S3 bucket created for hourly etcd snapshots. | `string` | **required** |
 | `etcd_snapshot_retention` | Snapshots kept. Hourly snapshots for 7 days is 168 (PRD s9). | `number` | `168` |
 | `oidc_bucket_name` | Name of the S3 bucket that holds the OIDC discovery document and JWKS behind CloudFront. | `string` | **required** |

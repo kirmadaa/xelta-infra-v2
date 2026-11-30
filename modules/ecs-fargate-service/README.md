@@ -32,7 +32,7 @@ module "ecs_fargate_service" {
 | `extra_ports` | Additional container ports to expose to the task ENI (e.g. a status port). | `list(object({ name = string port = number }))` | `[]` |
 | `container_command` | Optional command override for the main container. | `list(string)` | `null` |
 | `container_environment` | Plain-text, non-secret environment variables for the main container. | `list(object({ name = string value = string }))` | `[]` |
-| `container_secrets` | Secrets injected as environment variables; valueFrom is a Secrets Manager or SSM SecureString ARN. | `list(object({ name = string valueFrom = string }))` | `[]` |
+| `container_secrets` | Secrets injected as environment variables; valueFrom is an SSM SecureString ARN. | `list(object({ name = string valueFrom = string }))` | `[]` |
 | `env_file_object_keys` | Object keys, relative to services/<service_name>/ in the env bucket, loaded as environmentFiles. | `list(string)` | `[]` |
 | `env_bucket_arn` | ARN of the regional ECS env-file bucket (from ecs-cluster). | `string` | `null` |
 | `health_check_command` | Container health check command. Default probes /healthz on the container port with wget. | `list(string)` | `null` |
@@ -44,7 +44,7 @@ module "ecs_fargate_service" {
 | `ephemeral_volumes` | Names of ephemeral task volumes. | `list(string)` | `[]` |
 | `main_mount_points` | Volume mounts for the main container. | `list(object({ sourceVolume = string containerPath = string readOnly = bool }))` | `[]` |
 | `permissions_boundary_arn` | Permission boundary attached to the roles this module creates. | `string` | **required** |
-| `execution_secret_arns` | Secrets Manager / SSM parameter ARNs the execution role may read to inject container_secrets. | `list(string)` | `[]` |
+| `execution_secret_arns` | SSM parameter ARNs the execution role may read to inject container_secrets. | `list(string)` | `[]` |
 | `create_task_role_policy` | Attach task_role_policy_json to the task role. A flag because the policy may be unknown at plan time. | `bool` | `false` |
 | `task_role_policy_json` | Optional least-privilege inline policy (JSON) for the task role. | `string` | `null` |
 | `kms_key_arn` | KMS key ARN used for the env bucket and secrets (execution role decrypt) and for the service log groups. | `string` | **required** |

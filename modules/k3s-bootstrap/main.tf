@@ -43,6 +43,8 @@ locals {
     bucket         = aws_s3_bucket.bootstrap.id
     prefix         = local.prefix
     git_secret_arn = var.git_credentials_secret_arn
+    join_token_arn = coalesce(var.join_token_secret_arn, "")
+    secrets_key    = var.secrets_kms_key_arn
     git_repo_url   = var.git_repo_url
 
     valkey_enabled    = var.enable_valkey
@@ -181,7 +183,7 @@ data "aws_iam_policy_document" "server_bootstrap" {
   statement {
     sid       = "ReadGitCredential"
     effect    = "Allow"
-    actions   = ["secretsmanager:GetSecretValue"]
+    actions   = ["ssm:GetParameter"]
     resources = [var.git_credentials_secret_arn]
   }
 

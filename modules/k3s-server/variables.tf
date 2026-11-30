@@ -109,7 +109,7 @@ variable "additional_tls_sans" {
 
 variable "join_token_secret_arn" {
   type        = string
-  description = "Secrets Manager secret holding the cluster join token. The server generates the value on first boot; Terraform never sees it."
+  description = "ARN of the SecureString parameter holding the cluster join token. The server generates the value on first boot; Terraform never sees it."
 }
 
 variable "etcd_snapshot_bucket_name" {

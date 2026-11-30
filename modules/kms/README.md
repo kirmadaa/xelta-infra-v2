@@ -32,7 +32,7 @@ module "kms" {
 | `data_key_arn` | ARN of the data-at-rest CMK (EBS, S3 data buckets, ECR). |
 | `data_key_id` | Key ID of the data-at-rest CMK. |
 | `logs_key_arn` | ARN of the logs CMK (CloudWatch Logs, flow logs, access logs). |
-| `secrets_key_arn` | ARN of the CMK that encrypts Secrets Manager secrets and SSM SecureStrings. |
+| `secrets_key_arn` | ARN of the CMK that encrypts SSM SecureString parameters. |
 | `state_key_arn` | ARN of the CMK that encrypts Terraform state buckets. |
 | `key_arns` | Map of key purpose to CMK ARN. |
 

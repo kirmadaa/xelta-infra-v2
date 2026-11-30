@@ -106,7 +106,7 @@ variable "container_secrets" {
     name      = string
     valueFrom = string
   }))
-  description = "Secrets injected as environment variables; valueFrom is a Secrets Manager or SSM SecureString ARN."
+  description = "Secrets injected as environment variables; valueFrom is an SSM SecureString ARN."
   default     = []
 }
 
@@ -188,7 +188,7 @@ variable "permissions_boundary_arn" {
 
 variable "execution_secret_arns" {
   type        = list(string)
-  description = "Secrets Manager / SSM parameter ARNs the execution role may read to inject container_secrets."
+  description = "SSM parameter ARNs the execution role may read to inject container_secrets."
   default     = []
 }
 

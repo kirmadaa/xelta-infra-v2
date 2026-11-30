@@ -1,9 +1,21 @@
 # -----------------------------------------------------------------------------
 # modules/secrets/main.tf  (PRD s15 "Secrets", s19 "Secrets")
+# Secret values live in Parameter Store as SecureString (Standard tier: no charge),
+# never in Secrets Manager. Terraform creates NO parameter: the owning workload (the
+# k3s server, CI, an operator) creates it with `aws ssm put-parameter --type
+# SecureString`, so values stay out of state and the plan role never needs to
+# decrypt them. This module fixes the names and ARNs that IAM policies and scripts
+# use, and publishes the ARNs under /platform/tf/<env>/<region>/secrets/<key>.
 # -----------------------------------------------------------------------------
 
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+
 locals {
-  name_prefix = "${var.org}/${var.env}/${var.region_short}"
+  names = { for k, _ in var.secrets : k => "/platform/secret/${var.env}/${var.region}/${k}" }
+  arns = {
+    for k, n in local.names : k => "arn:${data.aws_partition.current.partition}:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter${n}"
+  }
 
   base_tags = merge(
     {
@@ -17,30 +29,12 @@ locals {
   )
 }
 
-resource "aws_secretsmanager_secret" "this" {
-  for_each = var.secrets
-
-  name                    = "${local.name_prefix}/${each.key}"
-  description             = each.value.description
-  kms_key_id              = var.kms_key_arn
-  recovery_window_in_days = each.value.recovery_window
-
-  dynamic "replica" {
-    for_each = toset(each.value.replica_regions)
-    content {
-      region = replica.value
-    }
-  }
-
-  tags = merge(local.base_tags, { Name = "${local.name_prefix}/${each.key}" })
-}
-
 resource "aws_ssm_parameter" "arns" {
-  for_each = aws_secretsmanager_secret.this
+  for_each = local.arns
 
   name        = "/platform/tf/${var.env}/${var.region}/secrets/${each.key}"
   type        = "String"
-  value       = each.value.arn
-  description = "ARN of secret ${each.key}"
+  value       = each.value
+  description = "ARN of the SecureString parameter ${local.names[each.key]} (created by its owner, not by Terraform)"
   tags        = local.base_tags
 }
