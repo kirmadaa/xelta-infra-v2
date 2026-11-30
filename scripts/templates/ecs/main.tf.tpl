@@ -23,8 +23,10 @@ locals {
 
   # Hostnames: production serves app.<domain> and api.<domain>; other
   # environments add their name (app.dev.<domain>) and sit behind Cloudflare Access.
-  app_hostname = "app.@@HOST_PREFIX@@${var.domain_name}"
-  api_hostname = "api.@@HOST_PREFIX@@${var.domain_name}"
+  # Explicit hostnames win; otherwise they are built from the root domain. Single-label names
+  # under the Cloudflare zone (app-dev.example.com) are covered by the free Universal SSL certificate.
+  app_hostname = var.app_hostname != "" ? var.app_hostname : "app.@@HOST_PREFIX@@${var.domain_name}"
+  api_hostname = var.api_hostname != "" ? var.api_hostname : "api.@@HOST_PREFIX@@${var.domain_name}"
 
   # Private DNS name of the k3s server (Traefik is reached through it).
   dns_zone  = "@@DNS_PREFIX@@${local.region}.platform.internal"
