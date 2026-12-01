@@ -119,6 +119,9 @@ GH_ENVIRONMENTS = {"prod": ["prod", "prep"], "dev": ["dev"]}
 # to its own region so ECS pulls stay in-region.
 ECR_REGION = {"prod": "us-east-2", "dev": "ap-south-1"}
 # Application repositories whose pipelines deploy to ECS (OIDC trust in global/iam).
+# Branch the Argo CD root Application tracks per environment (bootstrap/<region>/ in GITOPS_REPO_URL).
+GIT_REVISION = {"prod": "main", "prep": "main", "dev": "xelta-gitops"}
+
 CI_GITHUB_REPOS = {
     "prod": [],
     "dev": ["matchbest-group/app-xelta", "matchbest-group/app-xelta-frontend", "matchbest-group/xlt-kong", "matchbest-group/xlt-platform-workflows",
@@ -172,6 +175,7 @@ def values(env: str, region: str, layer: str, template: str) -> dict[str, str]:
         "APP_CIDR_0": PREP_SUBNETS["app"][0], "APP_CIDR_1": PREP_SUBNETS["app"][1],
         "K8S_CIDR_0": PREP_SUBNETS["k8s"][0], "K8S_CIDR_1": PREP_SUBNETS["k8s"][1],
         "EXTRA_PROVIDERS": extra, "EXTRA_PROVIDER_CONFIG": extra_cfg,
+        "GIT_REVISION": GIT_REVISION[env],
     }
     return v
 
