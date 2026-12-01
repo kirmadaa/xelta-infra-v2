@@ -20,5 +20,5 @@ variable "github_repo" {
 variable "ci_github_repos" {
   description = "Application repositories (org/repo) whose deploy pipelines may assume the ECR build and ECS deploy roles from the GitHub environments of this account."
   type        = list(string)
-  default     = ["matchbest-group/app-xelta", "matchbest-group/app-xelta-frontend", "matchbest-group/xlt-kong", "matchbest-group/xlt-platform-workflows", "matchbest-group@236844258/xlt-kong@1459682774"]
+  default     = ["matchbest-group/app-xelta", "matchbest-group/app-xelta-frontend", "matchbest-group/xlt-kong", "matchbest-group/xlt-platform-workflows", "matchbest-group@236844258/xlt-kong@1459682774", "matchbest-group@236844258/xlt-platform-workflows@1382805357"]
 }
