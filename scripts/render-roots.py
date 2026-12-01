@@ -123,7 +123,9 @@ CI_GITHUB_REPOS = {
     "prod": [],
     "dev": ["matchbest-group/app-xelta", "matchbest-group/app-xelta-frontend", "matchbest-group/xlt-kong", "matchbest-group/xlt-platform-workflows",
             # xlt-kong has GitHub's immutable OIDC subject on: owner@id/repo@id replaces owner/repo.
-            "matchbest-group@236844258/xlt-kong@1459682774"],
+            "matchbest-group@236844258/xlt-kong@1459682774",
+            # xlt-platform-workflows: same immutable subject format.
+            "matchbest-group@236844258/xlt-platform-workflows@1382805357"],
 }
 
 
