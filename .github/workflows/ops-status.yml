@@ -233,6 +233,16 @@ jobs:
           echo "Other in-cluster endpoints (use from pods in k3s):"
           echo "  Valkey: valkey.data.svc.cluster.local:6379"
 
+      - name: Kong container logs (latest streams)
+        run: |
+          set -uo pipefail
+          g="/ecs/xelta-${ENV}-aps1-ecs-kong"
+          [ "$REGION" = "ap-south-1" ] || g="/ecs/xelta-${ENV}-ecs-kong"
+          for s in $(aws logs describe-log-streams --region "$REGION" --log-group-name "$g" --order-by LastEventTime --descending --max-items 2 --query 'logStreams[].logStreamName' --output text); do
+            echo "=== $s"
+            aws logs get-log-events --region "$REGION" --log-group-name "$g" --log-stream-name "$s" --limit 40 --query 'events[].message' --output text | tr '\t' '\n' | sed -E 's/(password|secret|token)[^ ]*/\1=***/Ig' | cut -c1-300 | tail -30
+          done
+
       - name: ECS services
         run: |
           for c in $(aws ecs list-clusters --region "$REGION" --query 'clusterArns[]' --output text); do
