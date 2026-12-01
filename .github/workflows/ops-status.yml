@@ -120,6 +120,7 @@ jobs:
           "echo '--- apps events'; k3s kubectl -n apps get events --sort-by=.lastTimestamp 2>&1 | tail -12 | cut -c1-260",
           "echo '--- xelta-view pod state'; k3s kubectl -n apps get pods -l app.kubernetes.io/name=xelta-view -o wide 2>&1 | cut -c1-220; k3s kubectl -n apps get pods -l app.kubernetes.io/name=xelta-view -o jsonpath='{range .items[*]}{.status.containerStatuses[*].state}{\"\\n\"}{end}' 2>&1 | cut -c1-300",
           "echo '--- image pull error (full)'; k3s kubectl -n apps get events --field-selector reason=Failed -o jsonpath='{range .items[*]}{.message}{\"\\n\"}{end}' 2>&1 | grep -i pull | tail -2 | cut -c1-900",
+          "echo '--- provider binary'; ls -l /var/lib/rancher/credentialprovider/bin/ 2>&1 | head -3; k3s kubectl get nodes -o wide 2>&1 | cut -c1-140; k3s kubectl -n apps get pods -o wide 2>&1 | cut -c1-200; k3s kubectl -n apps get events --sort-by=.lastTimestamp 2>&1 | tail -4 | cut -c1-500",
           "echo '--- ecr credential provider on the node'; ls -l /usr/local/bin/ecr-credential-provider /usr/libexec/kubernetes/kubelet-plugins/credential-provider/exec/ 2>&1 | head -5; ps -o args= -C k3s 2>/dev/null | tr ' ' '\\n' | grep -i credential | head; grep -rniE 'credential-provider|image-credential' /etc/rancher/k3s/ 2>&1 | cut -c1-200 | head -6; ls /etc/rancher/k3s/ 2>&1",
           "echo '--- xelta-view logs'; k3s kubectl -n apps logs deploy/xelta-view --tail=30 2>&1 | cut -c1-250"
           ]}
