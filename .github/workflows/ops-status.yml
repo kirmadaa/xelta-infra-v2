@@ -210,7 +210,7 @@ jobs:
             [ -n "$h" ] && [ "$h" != None ] && { host="${h%.}"; break; }
           done
           echo "Traefik host (Kong TRAEFIK_HOST): ${host:-not found}"
-          printf '%s' '{"commands":["k3s kubectl get ingress -A -o json"]}' > "$RUNNER_TEMP/ing.json"
+          printf '%s' '{"commands":["k3s kubectl get ingress,svc -A -o json"]}' > "$RUNNER_TEMP/ing.json"
           cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
             --parameters "file://$RUNNER_TEMP/ing.json" --query Command.CommandId --output text)
           for i in $(seq 1 30); do
@@ -220,7 +220,7 @@ jobs:
           aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query StandardOutputContent --output text > "$RUNNER_TEMP/ing.out"
           echo
           echo "Each k3s service is reached by Kong at https://${host:-<traefik host>}:443 with the Host header below:"
-          jq -r '.items[] | .metadata.namespace as $ns | .metadata.name as $n | .spec.rules[]? | .host as $h | .http.paths[]? | [$ns, $n, $h, .path, (.backend.service.name + ":" + (.backend.service.port.number|tostring))] | @tsv' "$RUNNER_TEMP/ing.out" \
+          jq -r '. as $all | .items[] | select(.kind=="Ingress") | .metadata.namespace as $ns | .metadata.name as $n | .spec.rules[]? | .host as $h | .http.paths[]? | .backend.service as $bs | ($all.items[] | select(.kind=="Service" and .metadata.namespace==$ns and .metadata.name==$bs.name) | .spec.ports[] | select(.name==$bs.port.name or .port==$bs.port.number) | .port) as $port | [$ns, $n, $h, .path, ($bs.name + ":" + ($port|tostring))] | @tsv' "$RUNNER_TEMP/ing.out" \
             | while IFS=$'\t' read -r ns n h p b; do
                 echo "  [$ns/$n] host=$h path=$p backend=$b"
                 echo "      upstream URL : https://${host:-<traefik host>}:443    (Host header: $h)"
