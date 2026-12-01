@@ -210,7 +210,9 @@ jobs:
             [ -n "$h" ] && [ "$h" != None ] && { host="${h%.}"; break; }
           done
           echo "Traefik host (Kong TRAEFIK_HOST): ${host:-not found}"
-          printf '%s' '{"commands":["k3s kubectl get ingress,svc -A -o json"]}' > "$RUNNER_TEMP/ing.json"
+          cat > "$RUNNER_TEMP/ing.json" <<'JSON'
+          {"commands": ["k3s kubectl get ingress -A -o jsonpath='{range .items[*]}{\"I|\"}{.metadata.namespace}{\"|\"}{.metadata.name}{\"|\"}{.spec.rules[0].host}{\"|\"}{.spec.rules[0].http.paths[0].backend.service.name}{\"|\"}{.spec.rules[0].http.paths[0].backend.service.port.number}{.spec.rules[0].http.paths[0].backend.service.port.name}{\"\\n\"}{end}'", "k3s kubectl get svc -A -o jsonpath='{range .items[*]}{\"S|\"}{.metadata.namespace}{\"|\"}{.metadata.name}{\"|\"}{.spec.ports[0].port}{\"\\n\"}{end}'"]}
+          JSON
           cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
             --parameters "file://$RUNNER_TEMP/ing.json" --query Command.CommandId --output text)
           for i in $(seq 1 30); do
@@ -220,12 +222,13 @@ jobs:
           aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query StandardOutputContent --output text > "$RUNNER_TEMP/ing.out"
           echo
           echo "Each k3s service is reached by Kong at https://${host:-<traefik host>}:443 with the Host header below:"
-          jq -r '. as $all | .items[] | select(.kind=="Ingress") | .metadata.namespace as $ns | .metadata.name as $n | .spec.rules[]? | .host as $h | .http.paths[]? | .backend.service as $bs | ($all.items[] | select(.kind=="Service" and .metadata.namespace==$ns and .metadata.name==$bs.name) | .spec.ports[] | select(.name==$bs.port.name or .port==$bs.port.number) | .port) as $port | [$ns, $n, $h, .path, ($bs.name + ":" + ($port|tostring))] | @tsv' "$RUNNER_TEMP/ing.out" \
-            | while IFS=$'\t' read -r ns n h p b; do
-                echo "  [$ns/$n] host=$h path=$p backend=$b"
-                echo "      upstream URL : https://${host:-<traefik host>}:443    (Host header: $h)"
-                echo "      in-cluster   : http://${b%%:*}.$ns.svc.cluster.local:${b##*:}"
-              done
+          while IFS='|' read -r kind ns n h b port; do
+            [ "$kind" = I ] || continue
+            sp=$(awk -F'|' -v ns="$ns" -v b="$b" '$1=="S" && $2==ns && $3==b {print $4; exit}' "$RUNNER_TEMP/ing.out")
+            echo "  [$ns/$n] host=$h backend=$b:${sp:-?}"
+            echo "      upstream URL : https://${host:-<traefik host>}:443    (Host header: $h)"
+            echo "      in-cluster   : http://$b.$ns.svc.cluster.local:${sp:-?}"
+          done < "$RUNNER_TEMP/ing.out"
           echo
           echo "Other in-cluster endpoints (use from pods in k3s):"
           echo "  Valkey: valkey.data.svc.cluster.local:6379"
