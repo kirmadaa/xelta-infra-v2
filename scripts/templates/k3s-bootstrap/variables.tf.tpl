@@ -8,7 +8,7 @@ variable "git_repo_url" {
 variable "git_revision" {
   description = "Branch or tag the root Application tracks."
   type        = string
-  default     = "main"
+  default     = "@@GIT_REVISION@@"
 }
 
 variable "argocd_chart_version" {
