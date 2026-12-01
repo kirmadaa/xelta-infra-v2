@@ -94,6 +94,37 @@ jobs:
           done
           aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text
 
+      - name: GitOps (Argo CD repo credential, root app, xelta-view)
+        run: |
+          set +e
+          echo "--- SSM parameter metadata for the GitOps credential (value is never read)"
+          aws ssm describe-parameters --region "$REGION" \
+            --parameter-filters "Key=Name,Option=Contains,Values=gitops-repo-credentials" \
+            --query 'Parameters[].[Name,Type,LastModifiedDate]' --output text
+          id=$(aws autoscaling describe-auto-scaling-groups --region "$REGION" \
+            --query "AutoScalingGroups[?ends_with(AutoScalingGroupName, '-k3s-server') && starts_with(AutoScalingGroupName, 'xelta-${ENV}-')].Instances[].InstanceId" --output text)
+          [ -n "$id" ] || exit 0
+          cat > "$RUNNER_TEMP/gitops.json" <<'JSON'
+          {"commands":[
+          "echo '--- repo secret: url (password is not printed)'; k3s kubectl -n argocd get secret gitops-repo -o jsonpath='{.data.url}' 2>&1 | base64 -d; echo",
+          "echo '--- repo secret: keys present'; k3s kubectl -n argocd get secret gitops-repo -o go-template='{{range $k,$v := .data}}{{$k}} {{end}}' 2>&1; echo",
+          "echo '--- repo-server log (auth/repo lines)'; k3s kubectl -n argocd logs deploy/argo-cd-argocd-repo-server --tail=300 2>&1 | grep -iE 'auth|denied|not found|fatal|error|platform-workflows' | tail -8 | cut -c1-300",
+          "echo '--- root app: revision path sync health'; k3s kubectl -n argocd get app root -o jsonpath='{.spec.source.targetRevision} {.spec.source.path} {.status.sync.status} {.status.health.status}' 2>&1; echo",
+          "echo '--- root app: conditions'; k3s kubectl -n argocd get app root -o jsonpath='{.status.conditions[*].message}' 2>&1 | cut -c1-500; echo",
+          "echo '--- applicationsets / applications'; k3s kubectl -n argocd get applicationsets,applications 2>&1 | head -20",
+          "echo '--- xelta-view namespace'; k3s kubectl get ns xelta-view 2>&1; k3s kubectl -n xelta-view get deploy,pods,svc,ingress,cm,secret 2>&1 | cut -c1-200 | head -30",
+          "echo '--- xelta-view events'; k3s kubectl -n xelta-view get events --sort-by=.lastTimestamp 2>&1 | tail -12 | cut -c1-260"
+          ]}
+          JSON
+          cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
+            --parameters "file://$RUNNER_TEMP/gitops.json" --query Command.CommandId --output text)
+          for i in $(seq 1 25); do
+            st=$(aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query Status --output text 2>/dev/null || echo Pending)
+            case "$st" in Success|Failed|Cancelled|TimedOut) break ;; esac
+            sleep 3
+          done
+          aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text
+
       - name: ECS services
         run: |
           for c in $(aws ecs list-clusters --region "$REGION" --query 'clusterArns[]' --output text); do
