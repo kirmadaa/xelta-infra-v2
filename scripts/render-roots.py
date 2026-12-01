@@ -120,6 +120,14 @@ GH_ENVIRONMENTS = {"prod": ["prod", "prep"], "dev": ["dev"]}
 ECR_REGION = {"prod": "us-east-2", "dev": "ap-south-1"}
 # Application repositories whose pipelines deploy to ECS (OIDC trust in global/iam).
 # Branch the Argo CD root Application tracks per environment (bootstrap/<region>/ in GITOPS_REPO_URL).
+# ecr-credential-provider download for nodes whose AMI does not bake it (the kubelet cannot pull
+# from private ECR without it). Prod/prep use the monthly node image that bakes it; dev runs plain AL2023.
+ECR_CREDENTIAL_PROVIDER_URL = {
+    "prod": None,
+    "prep": None,
+    "dev": "https://artifacts.k8s.io/binaries/cloud-provider-aws/v1.31.7/linux/arm64/ecr-credential-provider-linux-arm64",
+}
+
 GIT_REVISION = {"prod": "main", "prep": "main", "dev": "xelta-gitops"}
 
 CI_GITHUB_REPOS = {
@@ -176,6 +184,7 @@ def values(env: str, region: str, layer: str, template: str) -> dict[str, str]:
         "K8S_CIDR_0": PREP_SUBNETS["k8s"][0], "K8S_CIDR_1": PREP_SUBNETS["k8s"][1],
         "EXTRA_PROVIDERS": extra, "EXTRA_PROVIDER_CONFIG": extra_cfg,
         "GIT_REVISION": GIT_REVISION[env],
+        "ECR_PROVIDER_URL": "null" if ECR_CREDENTIAL_PROVIDER_URL[env] is None else '"' + ECR_CREDENTIAL_PROVIDER_URL[env] + '"',
     }
     return v
 

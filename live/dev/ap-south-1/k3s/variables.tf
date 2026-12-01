@@ -15,7 +15,7 @@ variable "ami_id" {
 variable "ecr_credential_provider_url" {
   description = "Download URL of the arm64 ecr-credential-provider binary. Null when the AMI already bakes it."
   type        = string
-  default     = null
+  default     = "https://artifacts.k8s.io/binaries/cloud-provider-aws/v1.31.7/linux/arm64/ecr-credential-provider-linux-arm64"
 }
 
 variable "server_subnet_index" {

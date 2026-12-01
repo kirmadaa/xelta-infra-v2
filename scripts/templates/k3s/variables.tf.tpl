@@ -15,7 +15,7 @@ variable "ami_id" {
 variable "ecr_credential_provider_url" {
   description = "Download URL of the arm64 ecr-credential-provider binary. Null when the AMI already bakes it."
   type        = string
-  default     = null
+  default     = @@ECR_PROVIDER_URL@@
 }
 
 variable "server_subnet_index" {
