@@ -16,6 +16,10 @@ on:
         type: choice
         default: ap-south-1
         options: [ap-south-1, eu-north-1, us-east-2]
+      fix_ecr_provider:
+        description: "ONE-OFF (dev): install the ECR credential provider on the k3s server and restart k3s, with automatic rollback"
+        type: boolean
+        default: false
       replace_k3s_server:
         description: Terminate the k3s server instance so its auto scaling group launches a fresh one (the data volume and fixed IP carry over)
         type: boolean
@@ -128,6 +132,69 @@ jobs:
             sleep 3
           done
           aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query '[Status,StandardOutputContent,StandardErrorContent]' --output text
+
+      - name: "ONE-OFF: install the ECR credential provider on the k3s server (dev)"
+        if: ${{ inputs.fix_ecr_provider && inputs.environment == 'dev' }}
+        run: |
+          set -euo pipefail
+          id=$(aws autoscaling describe-auto-scaling-groups --region "$REGION" \
+            --query "AutoScalingGroups[?ends_with(AutoScalingGroupName, '-k3s-server') && starts_with(AutoScalingGroupName, 'xelta-${ENV}-')].Instances[].InstanceId" --output text)
+          [ -n "$id" ] || { echo "no server instance"; exit 1; }
+          cat > "$RUNNER_TEMP/ecr.sh" <<'SCRIPT'
+          set -u
+          D=/var/lib/rancher/credentialprovider
+          URL="https://artifacts.k8s.io/binaries/cloud-provider-aws/v1.31.7/linux/arm64/ecr-credential-provider-linux-arm64"
+          mkdir -p "$D/bin" /etc/rancher/k3s/config.yaml.d
+          cat > "$D/config.yaml" <<'CRED'
+          apiVersion: kubelet.config.k8s.io/v1
+          kind: CredentialProviderConfig
+          providers:
+            - name: ecr-credential-provider
+              matchImages:
+                - "*.dkr.ecr.*.amazonaws.com"
+              defaultCacheDuration: "12h"
+              apiVersion: credentialprovider.kubelet.k8s.io/v1
+          CRED
+          curl -sSfL -o "$D/bin/ecr-credential-provider" "$URL" || { echo "download failed"; rm -f "$D/config.yaml"; exit 1; }
+          chmod 755 "$D/bin/ecr-credential-provider"
+          [ "$(head -c4 "$D/bin/ecr-credential-provider" | tail -c3)" = "ELF" ] || { echo "not an ELF binary"; rm -f "$D/config.yaml" "$D/bin/ecr-credential-provider"; exit 1; }
+          cat > /etc/rancher/k3s/config.yaml.d/10-ecr-provider.yaml <<'EOF'
+          kubelet-arg+:
+            - "image-credential-provider-config=/var/lib/rancher/credentialprovider/config.yaml"
+            - "image-credential-provider-bin-dir=/var/lib/rancher/credentialprovider/bin"
+          EOF
+          systemctl restart k3s
+          ok=0
+          for i in $(seq 1 50); do
+            if systemctl is-active --quiet k3s && k3s kubectl get nodes >/dev/null 2>&1; then ok=1; break; fi
+            sleep 3
+          done
+          if [ "$ok" != 1 ]; then
+            echo "k3s did not come back: ROLLING BACK"
+            rm -f /etc/rancher/k3s/config.yaml.d/10-ecr-provider.yaml
+            systemctl restart k3s
+            sleep 20; systemctl is-active k3s; journalctl -u k3s --no-pager -n 15 | cut -c1-240
+            exit 1
+          fi
+          echo "k3s is back with the credential provider:"; k3s kubectl get nodes 2>&1 | cut -c1-200
+          k3s kubectl -n apps delete pod -l app.kubernetes.io/name=xelta-view --ignore-not-found 2>&1 | head -3
+          echo done
+          SCRIPT
+          sed -i 's/^          //' "$RUNNER_TEMP/ecr.sh"
+          python3 - <<'PY'
+          import base64, json, os
+          b = base64.b64encode(open(os.environ["RUNNER_TEMP"] + "/ecr.sh", "rb").read()).decode()
+          json.dump({"commands": [f"echo {b} | base64 -d > /tmp/ecr-fix.sh", "bash /tmp/ecr-fix.sh 2>&1 | tail -40"]}, open(os.environ["RUNNER_TEMP"] + "/ecr.json", "w"))
+          PY
+          cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
+            --parameters "file://$RUNNER_TEMP/ecr.json" --query Command.CommandId --output text)
+          for i in $(seq 1 60); do
+            st=$(aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query Status --output text 2>/dev/null || echo Pending)
+            case "$st" in Success|Failed|Cancelled|TimedOut) break ;; esac
+            sleep 5
+          done
+          echo "status: $st"
+          aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query '[StandardOutputContent,StandardErrorContent]' --output text
 
       - name: ECS services
         run: |
