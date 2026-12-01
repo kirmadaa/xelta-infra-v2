@@ -121,7 +121,7 @@ ECR_REGION = {"prod": "us-east-2", "dev": "ap-south-1"}
 # Application repositories whose pipelines deploy to ECS (OIDC trust in global/iam).
 CI_GITHUB_REPOS = {
     "prod": [],
-    "dev": ["matchbest-group/app-xelta", "matchbest-group/app-xelta-frontend", "matchbest-group/xlt-kong",
+    "dev": ["matchbest-group/app-xelta", "matchbest-group/app-xelta-frontend", "matchbest-group/xlt-kong", "matchbest-group/xlt-platform-workflows",
             # xlt-kong has GitHub's immutable OIDC subject on: owner@id/repo@id replaces owner/repo.
             "matchbest-group@236844258/xlt-kong@1459682774"],
 }
