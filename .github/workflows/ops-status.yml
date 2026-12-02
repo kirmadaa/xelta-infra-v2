@@ -24,6 +24,10 @@ on:
         description: "Launch a one-off Fargate task in the Kong service network to PING redis-rw (a few cents, ~1 min)"
         type: boolean
         default: false
+      set_backend_redis_url:
+        description: "ONE-OFF (dev): write REDIS_URL (Valkey, password from its env file) into the backend env file in S3 and restart the backend"
+        type: boolean
+        default: false
       replace_k3s_server:
         description: Terminate the k3s server instance so its auto scaling group launches a fresh one (the data volume and fixed IP carry over)
         type: boolean
@@ -373,6 +377,56 @@ jobs:
           lg=$(aws ecs describe-task-definition --region "$REGION" --task-definition "$td" --query 'taskDefinition.containerDefinitions[0].logConfiguration.options."awslogs-group"' --output text)
           echo "--- recent backend log lines mentioning redis (values masked)"
           aws logs filter-log-events --region "$REGION" --log-group-name "$lg" --filter-pattern '?redis ?Redis ?REDIS ?ECONNREFUSED ?NOAUTH' --limit 12 --query 'events[].message' --output text 2>&1 | tr '\t' '\n' | sed -E 's#(redis(s)?://)[^ @/]*@#\1***@#Ig; s/(password|passwd|auth)=[^ &"]*/\1=***/Ig' | cut -c1-260 | tail -12
+
+      - name: "ONE-OFF: set REDIS_URL in the backend env file (S3) and restart the backend (dev)"
+        if: ${{ inputs.set_backend_redis_url && inputs.environment == 'dev' }}
+        run: |
+          set -uo pipefail
+          cluster=$(aws ecs list-clusters --region "$REGION" --query "clusterArns[?contains(@, 'xelta-${ENV}-') && ends_with(@, '-ecs')] | [0]" --output text)
+          svc=$(aws ecs list-services --region "$REGION" --cluster "$cluster" --query "serviceArns[?ends_with(@, '-backend')] | [0]" --output text)
+          td=$(aws ecs describe-services --region "$REGION" --cluster "$cluster" --services "$svc" --query 'services[0].taskDefinition' --output text)
+          arn=$(aws ecs describe-task-definition --region "$REGION" --task-definition "$td" --query 'taskDefinition.containerDefinitions[0].environmentFiles[0].value' --output text)
+          bucket=${arn#arn:aws:s3:::}; bucket=${bucket%%/*}
+          bkey=${arn#arn:aws:s3:::*/}
+          zone=""; for z in $(aws route53 list-hosted-zones --query 'HostedZones[?Config.PrivateZone].Id' --output text); do
+            h=$(aws route53 list-resource-record-sets --hosted-zone-id "$z" --query "ResourceRecordSets[?starts_with(Name, 'redis-rw.')].Name | [0]" --output text 2>/dev/null)
+            [ -n "$h" ] && [ "$h" != None ] && { zone="${h%.}"; break; }
+          done
+          [ -n "$zone" ] || { echo "no redis-rw record"; exit 1; }
+          echo "bucket=$bucket backend env=$bkey redis host=$zone"
+          aws s3 cp "s3://$bucket/services/valkey/.env" "$RUNNER_TEMP/valkey.env" --only-show-errors || { echo "cannot read the Valkey env file"; exit 1; }
+          aws s3 cp "s3://$bucket/$bkey" "$RUNNER_TEMP/backend.env" --only-show-errors || { echo "cannot read the backend env file"; exit 1; }
+          bak="$bkey.bak-$(date -u +%Y%m%dT%H%M%SZ)"
+          aws s3 cp "$RUNNER_TEMP/backend.env" "s3://$bucket/$bak" --only-show-errors || { echo "cannot write the backup; aborting"; exit 1; }
+          echo "backup of the current file: s3://$bucket/$bak"
+          ZONE="$zone" python3 - <<'PY'
+          import os, re, urllib.parse
+          t = os.environ["RUNNER_TEMP"]
+          pw = ""
+          for line in open(t + "/valkey.env"):
+              if line.startswith("REDIS_PASSWORD="):
+                  pw = line.split("=", 1)[1].strip().strip('"').strip("'")
+          if not pw:
+              raise SystemExit("REDIS_PASSWORD not found in the Valkey env file; aborting")
+          url = "redis://:%s@%s:6379/0" % (urllib.parse.quote(pw, safe=""), os.environ["ZONE"])
+          lines = open(t + "/backend.env").read().splitlines()
+          had = any(re.match(r"\s*REDIS_URL\s*=", l) for l in lines)
+          lines = [("REDIS_URL=" + url) if re.match(r"\s*REDIS_URL\s*=", l) else l for l in lines]
+          if not had:
+              lines.append("REDIS_URL=" + url)
+          open(t + "/backend.env", "w").write("\n".join(lines) + "\n")
+          print("REDIS_URL", "replaced" if had else "added", "-> redis://:***@%s:6379/0" % os.environ["ZONE"])
+          PY
+          [ $? -eq 0 ] || exit 1
+          aws s3 cp "$RUNNER_TEMP/backend.env" "s3://$bucket/$bkey" --only-show-errors || { echo "upload failed"; exit 1; }
+          echo "uploaded; restarting the backend"
+          aws ecs update-service --region "$REGION" --cluster "$cluster" --service "$svc" --force-new-deployment --query 'service.deployments[0].rolloutState' --output text
+          aws ecs wait services-stable --region "$REGION" --cluster "$cluster" --services "$svc" 2>&1 | tail -1
+          aws ecs describe-services --region "$REGION" --cluster "$cluster" --services "$svc" --query 'services[0].[runningCount,desiredCount,deployments[0].rolloutState]' --output text
+          sleep 20
+          lg=$(aws ecs describe-task-definition --region "$REGION" --task-definition "$td" --query 'taskDefinition.containerDefinitions[0].logConfiguration.options."awslogs-group"' --output text)
+          echo "--- backend log lines about Redis after the restart"
+          aws logs filter-log-events --region "$REGION" --log-group-name "$lg" --start-time $(( ($(date +%s) - 300) * 1000 )) --filter-pattern '?Redis ?redis' --limit 12 --query 'events[].message' --output text 2>&1 | tr '\t' '\n' | sed -E 's#(redis(s)?://)[^ @/]*@#\1***@#Ig' | cut -c1-240 | tail -12
 
       - name: Kong container logs (latest streams)
         run: |
