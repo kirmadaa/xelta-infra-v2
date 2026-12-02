@@ -356,6 +356,24 @@ jobs:
           aws ecs describe-tasks --region "$REGION" --cluster "$cluster" --tasks "$task" --query 'tasks[0].[stopCode,stoppedReason,containers[0].exitCode]' --output text
           aws ecs deregister-task-definition --region "$REGION" --task-definition "$ptd" >/dev/null 2>&1 && echo "probe task definition deregistered"
 
+      - name: Backend Redis config and errors (names only, no values)
+        run: |
+          set -uo pipefail
+          cluster=$(aws ecs list-clusters --region "$REGION" --query "clusterArns[?contains(@, 'xelta-${ENV}-') && ends_with(@, '-ecs')] | [0]" --output text)
+          svc=$(aws ecs list-services --region "$REGION" --cluster "$cluster" --query "serviceArns[?ends_with(@, '-backend')] | [0]" --output text)
+          td=$(aws ecs describe-services --region "$REGION" --cluster "$cluster" --services "$svc" --query 'services[0].taskDefinition' --output text)
+          echo "backend task definition: ${td##*/}"
+          aws ecs describe-task-definition --region "$REGION" --task-definition "$td" --query 'taskDefinition.containerDefinitions[0]' --output json | python3 -c "
+          import json,sys
+          c=json.load(sys.stdin)
+          print('env var names   :', sorted(e['name'] for e in c.get('environment',[])))
+          print('secret names    :', sorted(e['name'] for e in c.get('secrets',[])))
+          print('env files       :', [e['value'] for e in c.get('environmentFiles',[])])
+          print('log group       :', c['logConfiguration']['options'].get('awslogs-group'))"
+          lg=$(aws ecs describe-task-definition --region "$REGION" --task-definition "$td" --query 'taskDefinition.containerDefinitions[0].logConfiguration.options."awslogs-group"' --output text)
+          echo "--- recent backend log lines mentioning redis (values masked)"
+          aws logs filter-log-events --region "$REGION" --log-group-name "$lg" --filter-pattern '?redis ?Redis ?REDIS ?ECONNREFUSED ?NOAUTH' --limit 12 --query 'events[].message' --output text 2>&1 | tr '\t' '\n' | sed -E 's#(redis(s)?://)[^ @/]*@#\1***@#Ig; s/(password|passwd|auth)=[^ &"]*/\1=***/Ig' | cut -c1-260 | tail -12
+
       - name: Kong container logs (latest streams)
         run: |
           set -uo pipefail
