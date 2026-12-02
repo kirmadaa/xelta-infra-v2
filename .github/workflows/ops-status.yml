@@ -273,10 +273,14 @@ jobs:
           except Exception as e:
               print(h, p, "-> FAILED:", type(e).__name__, e)
           PY
+          echo "--- listeners on the server for 80/443/6379"
+          ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E ':(80|443|6379)$' | sort -u | head
+          echo "--- Traefik service and pod"
+          k3s kubectl -n kube-system get svc,pod -l app.kubernetes.io/name=traefik -o wide 2>&1 | cut -c1-200 | head -6
           echo "--- Traefik routes (HTTP status; 404 from Traefik = no ingress for that Host)"
           for h in $HOSTS; do
             for path in / /health; do
-              code=$(curl -sk -m 8 -o /dev/null -w '%{http_code}' -H "Host: $h" "https://$TH:443$path" 2>&1)
+              code=$(curl -sk -m 8 -o /dev/null -w '%{http_code} %{errormsg}' -H "Host: $h" "https://$TH:443$path" 2>&1)
               echo "https://$TH:443$path  Host: $h  -> $code"
             done
           done
@@ -322,23 +326,35 @@ jobs:
           desc=$(aws ecs describe-services --region "$REGION" --cluster "$cluster" --services "$svc" --query 'services[0].[taskDefinition,networkConfiguration]' --output json)
           td=$(echo "$desc" | python3 -c "import json,sys;print(json.load(sys.stdin)[0])")
           echo "$desc" | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin)[1]))" > "$RUNNER_TEMP/net.json"
-          cname=$(aws ecs describe-task-definition --region "$REGION" --task-definition "$td" --query 'taskDefinition.containerDefinitions[0].name' --output text)
-          ZONE="$zone" CNAME="$cname" python3 - <<'PY'
-          import json, os
-          probe = ('exec 3<>/dev/tcp/%s/6379 && printf "PING\\r\\n" >&3 && IFS= read -r -t 4 l <&3; echo "RESULT redis-rw -> ${l:-no reply / connect failed}"' % os.environ["ZONE"])
-          json.dump({"containerOverrides": [{"name": os.environ["CNAME"], "entryPoint": ["bash", "-c"], "command": ["timeout 15 bash -c '" + probe.replace("'", "'\\''") + "'; echo RESULT done"]}]}, open(os.environ["RUNNER_TEMP"] + "/ov.json", "w"))
-          PY
-          task=$(aws ecs run-task --region "$REGION" --cluster "$cluster" --task-definition "$td" --launch-type FARGATE \
-            --network-configuration "file://$RUNNER_TEMP/net.json" --overrides "file://$RUNNER_TEMP/ov.json" \
-            --query 'tasks[0].taskArn' --output text 2>&1) || { echo "run-task failed: $task"; exit 0; }
-          case "$task" in arn:*) ;; *) echo "run-task did not start a task: $task"; exit 0;; esac
+          aws ecs describe-task-definition --region "$REGION" --task-definition "$td" --query taskDefinition > "$RUNNER_TEMP/td.json"
+          cname=$(jq -r '.containerDefinitions[0].name' "$RUNNER_TEMP/td.json")
+          cat > "$RUNNER_TEMP/probe.sh" <<'PROBE'
+          exec 3<>/dev/tcp/__ZONE__/6379 && printf 'PING\r\n' >&3 && IFS= read -r -t 4 l <&3
+          echo "RESULT redis-rw -> ${l:-no reply or connect failed}"
+          PROBE
+          sed -i 's/^          //' "$RUNNER_TEMP/probe.sh"; sed -i "s|__ZONE__|$zone|" "$RUNNER_TEMP/probe.sh"
+          b64=$(base64 -w0 "$RUNNER_TEMP/probe.sh")
+          jq --arg cmd "echo $b64 | base64 -d | timeout 15 bash; echo RESULT done" '
+            {family: "xelta-ops-probe", taskRoleArn, executionRoleArn, networkMode, requiresCompatibilities, cpu, memory, runtimePlatform,
+             containerDefinitions: [.containerDefinitions[0] | {name, image, essential: true, logConfiguration, entryPoint: ["bash","-c"], command: [$cmd]}]}
+            | with_entries(select(.value != null))' "$RUNNER_TEMP/td.json" > "$RUNNER_TEMP/probe-td.json"
+          ptd=$(aws ecs register-task-definition --region "$REGION" --cli-input-json "file://$RUNNER_TEMP/probe-td.json" --query taskDefinition.taskDefinitionArn --output text 2>&1) || { echo "register failed: $ptd"; exit 0; }
+          echo "probe task definition: ${ptd##*/}"
+          task=$(aws ecs run-task --region "$REGION" --cluster "$cluster" --task-definition "$ptd" --launch-type FARGATE \
+            --network-configuration "file://$RUNNER_TEMP/net.json" --query 'tasks[0].taskArn' --output text 2>&1)
+          case "$task" in
+            arn:*) ;;
+            *) echo "run-task did not start a task: $task"; aws ecs deregister-task-definition --region "$REGION" --task-definition "$ptd" >/dev/null 2>&1; exit 0 ;;
+          esac
           echo "started ${task##*/}"
           aws ecs wait tasks-stopped --region "$REGION" --cluster "$cluster" --tasks "$task" 2>&1 | tail -1
           tid="${task##*/}"
-          lg="/ecs/${svc##*/}"
+          lg=$(jq -r '.containerDefinitions[0].logConfiguration.options["awslogs-group"]' "$RUNNER_TEMP/td.json")
+          pfx=$(jq -r '.containerDefinitions[0].logConfiguration.options["awslogs-stream-prefix"]' "$RUNNER_TEMP/td.json")
           sleep 5
-          aws logs get-log-events --region "$REGION" --log-group-name "$lg" --log-stream-name "${cname}/${cname}/${tid}" --query 'events[].message' --output text 2>&1 | tr '\t' '\n' | grep -E "RESULT|rror" | cut -c1-240
+          aws logs get-log-events --region "$REGION" --log-group-name "$lg" --log-stream-name "${pfx}/${cname}/${tid}" --query 'events[].message' --output text 2>&1 | tr '\t' '\n' | cut -c1-240 | tail -8
           aws ecs describe-tasks --region "$REGION" --cluster "$cluster" --tasks "$task" --query 'tasks[0].[stopCode,stoppedReason,containers[0].exitCode]' --output text
+          aws ecs deregister-task-definition --region "$REGION" --task-definition "$ptd" >/dev/null 2>&1 && echo "probe task definition deregistered"
 
       - name: Kong container logs (latest streams)
         run: |
