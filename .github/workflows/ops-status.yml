@@ -20,6 +20,10 @@ on:
         description: "ONE-OFF (dev): install the ECR credential provider on the k3s server and restart k3s, with automatic rollback"
         type: boolean
         default: false
+      probe_ecs_redis:
+        description: "Launch a one-off Fargate task in the Kong service network to PING redis-rw (a few cents, ~1 min)"
+        type: boolean
+        default: false
       replace_k3s_server:
         description: Terminate the k3s server instance so its auto scaling group launches a fresh one (the data volume and fixed IP carry over)
         type: boolean
@@ -237,12 +241,111 @@ jobs:
           echo "Other in-cluster endpoints (use from pods in k3s):"
           echo "  Valkey: valkey.data.svc.cluster.local:6379"
 
+      - name: Connectivity checks (URLs, DNS, Redis)
+        run: |
+          set -uo pipefail
+          id=$(aws autoscaling describe-auto-scaling-groups --region "$REGION" \
+            --query "AutoScalingGroups[?ends_with(AutoScalingGroupName, '-k3s-server') && starts_with(AutoScalingGroupName, 'xelta-${ENV}-')].Instances[].InstanceId" --output text)
+          [ -n "$id" ] || { echo "no k3s server instance"; exit 0; }
+          th=""; zones=$(aws route53 list-hosted-zones --query 'HostedZones[?Config.PrivateZone].Id' --output text)
+          for z in $zones; do
+            h=$(aws route53 list-resource-record-sets --hosted-zone-id "$z" --query "ResourceRecordSets[?starts_with(Name, 'k3s.')].Name | [0]" --output text 2>/dev/null)
+            [ -n "$h" ] && [ "$h" != None ] && { th="${h%.}"; break; }
+          done
+          [ -n "$th" ] || { echo "no k3s.<zone> record found"; exit 0; }
+          redis="redis-rw.${th#k3s.}"
+          hosts=""
+          if [ -f "$RUNNER_TEMP/ing.out" ]; then hosts=$(awk -F'|' '$1=="I"{print $4}' "$RUNNER_TEMP/ing.out" | sort -u | tr '\n' ' '); fi
+          echo "Traefik host: $th   Redis host: $redis   ingress hosts: ${hosts:-none}"
+
+          cat > "$RUNNER_TEMP/conn.sh" <<'SCRIPT'
+          TH="__TH__"; RW="__RW__"; HOSTS="__HOSTS__"
+          echo "--- DNS as seen from the k3s server"
+          for h in "$TH" "$RW"; do echo "$h -> $(getent hosts "$h" | awk '{print $1}' | head -1)"; done
+          echo "--- Redis/Valkey answers a PING (no password is sent: +PONG or -NOAUTH both mean it is alive)"
+          python3 - "$RW" 6379 <<'PY'
+          import socket, sys
+          h, p = sys.argv[1], int(sys.argv[2])
+          try:
+              s = socket.create_connection((h, p), timeout=5)
+              s.sendall(b"PING\r\n"); s.settimeout(4)
+              print(h, p, "->", s.recv(100).decode().strip() or "connected, no reply")
+          except Exception as e:
+              print(h, p, "-> FAILED:", type(e).__name__, e)
+          PY
+          echo "--- Traefik routes (HTTP status; 404 from Traefik = no ingress for that Host)"
+          for h in $HOSTS; do
+            for path in / /health; do
+              code=$(curl -sk -m 8 -o /dev/null -w '%{http_code}' -H "Host: $h" "https://$TH:443$path" 2>&1)
+              echo "https://$TH:443$path  Host: $h  -> $code"
+            done
+          done
+          SCRIPT
+          sed -i 's/^          //' "$RUNNER_TEMP/conn.sh"
+          sed -i "s|__TH__|$th|; s|__RW__|$redis|; s|__HOSTS__|$hosts|" "$RUNNER_TEMP/conn.sh"
+          python3 - <<'PY'
+          import base64, json, os
+          b = base64.b64encode(open(os.environ["RUNNER_TEMP"] + "/conn.sh", "rb").read()).decode()
+          json.dump({"commands": [f"echo {b} | base64 -d > /tmp/conn.sh", "bash /tmp/conn.sh 2>&1 | tail -60"]}, open(os.environ["RUNNER_TEMP"] + "/conn.json", "w"))
+          PY
+          cmd=$(aws ssm send-command --region "$REGION" --instance-ids "$id" --document-name AWS-RunShellScript \
+            --parameters "file://$RUNNER_TEMP/conn.json" --query Command.CommandId --output text)
+          for i in $(seq 1 30); do
+            st=$(aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query Status --output text 2>/dev/null || echo Pending)
+            case "$st" in Success|Failed|Cancelled|TimedOut) break ;; esac; sleep 3
+          done
+          aws ssm get-command-invocation --region "$REGION" --command-id "$cmd" --instance-id "$id" --query StandardOutputContent --output text
+
+          echo "--- k3s server security group: inbound rules that cover tcp 6379"
+          sgs=$(aws ec2 describe-instances --region "$REGION" --instance-ids "$id" --query 'Reservations[].Instances[].SecurityGroups[].GroupId' --output text)
+          for sg in $sgs; do
+            aws ec2 describe-security-groups --region "$REGION" --group-ids "$sg" \
+              --query "SecurityGroups[].IpPermissions[?IpProtocol=='-1' || (IpProtocol=='tcp' && FromPort<=\`6379\` && ToPort>=\`6379\`)].[IpProtocol,FromPort,ToPort,UserIdGroupPairs[].GroupId,IpRanges[].CidrIp]" --output json | python3 -c "
+          import json,sys
+          rows=[r for g in json.load(sys.stdin) for r in g]
+          print('$sg:', rows if rows else 'NO rule allows tcp 6379')"
+          done
+
+      - name: ECS to Redis probe (one-off Fargate task in the Kong service network)
+        if: ${{ inputs.probe_ecs_redis }}
+        run: |
+          set -uo pipefail
+          cluster=$(aws ecs list-clusters --region "$REGION" --query "clusterArns[?contains(@, 'xelta-${ENV}-') && ends_with(@, '-ecs')] | [0]" --output text)
+          [ -n "$cluster" ] && [ "$cluster" != None ] || { echo "ECS cluster not found"; exit 0; }
+          svc=$(aws ecs list-services --region "$REGION" --cluster "$cluster" --query "serviceArns[?ends_with(@, '-kong')] | [0]" --output text)
+          [ -n "$svc" ] && [ "$svc" != None ] || { echo "Kong service not found"; exit 0; }
+          zone=""; for z in $(aws route53 list-hosted-zones --query 'HostedZones[?Config.PrivateZone].Id' --output text); do
+            h=$(aws route53 list-resource-record-sets --hosted-zone-id "$z" --query "ResourceRecordSets[?starts_with(Name, 'redis-rw.')].Name | [0]" --output text 2>/dev/null)
+            [ -n "$h" ] && [ "$h" != None ] && { zone="${h%.}"; break; }
+          done
+          [ -n "$zone" ] || { echo "no redis-rw record"; exit 0; }
+          desc=$(aws ecs describe-services --region "$REGION" --cluster "$cluster" --services "$svc" --query 'services[0].[taskDefinition,networkConfiguration]' --output json)
+          td=$(echo "$desc" | python3 -c "import json,sys;print(json.load(sys.stdin)[0])")
+          echo "$desc" | python3 -c "import json,sys;print(json.dumps(json.load(sys.stdin)[1]))" > "$RUNNER_TEMP/net.json"
+          cname=$(aws ecs describe-task-definition --region "$REGION" --task-definition "$td" --query 'taskDefinition.containerDefinitions[0].name' --output text)
+          ZONE="$zone" CNAME="$cname" python3 - <<'PY'
+          import json, os
+          probe = ('exec 3<>/dev/tcp/%s/6379 && printf "PING\\r\\n" >&3 && IFS= read -r -t 4 l <&3; echo "RESULT redis-rw -> ${l:-no reply / connect failed}"' % os.environ["ZONE"])
+          json.dump({"containerOverrides": [{"name": os.environ["CNAME"], "entryPoint": ["bash", "-c"], "command": ["timeout 15 bash -c '" + probe.replace("'", "'\\''") + "'; echo RESULT done"]}]}, open(os.environ["RUNNER_TEMP"] + "/ov.json", "w"))
+          PY
+          task=$(aws ecs run-task --region "$REGION" --cluster "$cluster" --task-definition "$td" --launch-type FARGATE \
+            --network-configuration "file://$RUNNER_TEMP/net.json" --overrides "file://$RUNNER_TEMP/ov.json" \
+            --query 'tasks[0].taskArn' --output text 2>&1) || { echo "run-task failed: $task"; exit 0; }
+          case "$task" in arn:*) ;; *) echo "run-task did not start a task: $task"; exit 0;; esac
+          echo "started ${task##*/}"
+          aws ecs wait tasks-stopped --region "$REGION" --cluster "$cluster" --tasks "$task" 2>&1 | tail -1
+          tid="${task##*/}"
+          lg="/ecs/${svc##*/}"
+          sleep 5
+          aws logs get-log-events --region "$REGION" --log-group-name "$lg" --log-stream-name "${cname}/${cname}/${tid}" --query 'events[].message' --output text 2>&1 | tr '\t' '\n' | grep -E "RESULT|rror" | cut -c1-240
+          aws ecs describe-tasks --region "$REGION" --cluster "$cluster" --tasks "$task" --query 'tasks[0].[stopCode,stoppedReason,containers[0].exitCode]' --output text
+
       - name: Kong container logs (latest streams)
         run: |
           set -uo pipefail
           g="/ecs/xelta-${ENV}-aps1-ecs-kong"
           [ "$REGION" = "ap-south-1" ] || g="/ecs/xelta-${ENV}-ecs-kong"
-          for s in $(aws logs describe-log-streams --region "$REGION" --log-group-name "$g" --order-by LastEventTime --descending --max-items 2 --query 'logStreams[].logStreamName' --output text); do
+          for s in $(aws logs describe-log-streams --region "$REGION" --log-group-name "$g" --order-by LastEventTime --descending --limit 2 --query 'logStreams[].logStreamName' --output text); do
             echo "=== $s"
             aws logs get-log-events --region "$REGION" --log-group-name "$g" --log-stream-name "$s" --limit 40 --query 'events[].message' --output text | tr '\t' '\n' | sed -E 's/(password|secret|token)[^ ]*/\1=***/Ig' | cut -c1-300 | tail -30
           done
