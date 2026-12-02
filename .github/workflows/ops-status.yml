@@ -210,6 +210,10 @@ jobs:
             [ -n "$h" ] && [ "$h" != None ] && { host="${h%.}"; break; }
           done
           echo "Traefik host (Kong TRAEFIK_HOST): ${host:-not found}"
+          echo "--- private DNS records (name, type, value)"
+          for z in $(aws route53 list-hosted-zones --query 'HostedZones[?Config.PrivateZone].Id' --output text); do
+            aws route53 list-resource-record-sets --hosted-zone-id "$z" --query "ResourceRecordSets[?Type=='A' || Type=='CNAME'].[Name,Type,ResourceRecords[0].Value,AliasTarget.DNSName]" --output text | cut -c1-160
+          done
           cat > "$RUNNER_TEMP/ing.json" <<'JSON'
           {"commands": ["k3s kubectl get ingress -A -o jsonpath='{range .items[*]}{\"I|\"}{.metadata.namespace}{\"|\"}{.metadata.name}{\"|\"}{.spec.rules[0].host}{\"|\"}{.spec.rules[0].http.paths[0].backend.service.name}{\"|\"}{.spec.rules[0].http.paths[0].backend.service.port.number}{.spec.rules[0].http.paths[0].backend.service.port.name}{\"\\n\"}{end}'", "k3s kubectl get svc -A -o jsonpath='{range .items[*]}{\"S|\"}{.metadata.namespace}{\"|\"}{.metadata.name}{\"|\"}{.spec.ports[0].port}{\"\\n\"}{end}'"]}
           JSON
