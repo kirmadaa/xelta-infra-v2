@@ -11,7 +11,7 @@ Usage:
   scripts/render-roots.py --check    # exit 1 if any committed root differs
 
 Template syntax: @@KEY@@ placeholders, and line-delimited conditionals
-  # @@IF flag ... # @@ELSE ... # @@END      (flags: own_alb, shared_alb)
+  # @@IF flag ... # @@ELSE ... # @@END      (flags: own_alb, shared_alb, ...)
 """
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ ENVS = {
             ("network", "network", {"own_alb"}),
             ("ecs", "ecs", {"own_alb", "bootstrap"}),
             ("k3s", "k3s", {"redis"}),
-            ("k3s-bootstrap", "k3s-bootstrap", {"redis"}),
+            ("k3s-bootstrap", "k3s-bootstrap", {"redis", "traefik443"}),
         ],
     ),
 }

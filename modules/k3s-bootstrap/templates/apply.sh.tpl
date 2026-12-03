@@ -28,6 +28,9 @@ fi
 
 mkdir -p "$MANIFESTS"
 aws s3 cp --region "$REGION" "s3://${bucket}/${prefix}/argocd.yaml" "$MANIFESTS/10-argocd.yaml"
+%{ if traefik_host_port ~}
+aws s3 cp --region "$REGION" "s3://${bucket}/${prefix}/traefik.yaml" "$MANIFESTS/12-traefik-config.yaml"
+%{ endif ~}
 
 # Git credentials come from Parameter Store (SecureString) at apply time and never touch Terraform.
 GIT_PARAM="${git_secret_arn}"

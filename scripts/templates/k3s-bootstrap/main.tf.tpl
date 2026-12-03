@@ -275,6 +275,9 @@ module "bootstrap" {
   git_revision               = var.git_revision
   git_credentials_secret_arn = local.git_credentials_arn
   join_token_secret_arn      = local.join_token_arn
+  # @@IF traefik443
+  enable_traefik_host_port = true
+  # @@END
   # @@IF redis
   enable_valkey              = true
   valkey_env_bucket          = nonsensitive(data.aws_ssm_parameter.env_bucket.value)
