@@ -1,6 +1,6 @@
-# Bind Traefik's HTTPS entrypoint to port 443 of the k3s server node. servicelb and
-# the cloud controller are disabled, so the LoadBalancer Service never gets an address
-# and nothing would listen on the server IP that Kong and k3s.<zone> point at.
+# Bind Traefik's HTTPS entrypoint to port 443 of the k3s server node, on its private
+# address, which is where Kong and k3s.<zone> point. servicelb is disabled, so
+# without this nothing listens there.
 apiVersion: helm.cattle.io/v1
 kind: HelmChartConfig
 metadata:
@@ -10,6 +10,14 @@ spec:
   valuesContent: |-
     nodeSelector:
       node-role.platform/server: "true"
+    # k3s never gets a load balancer or a public address: the Service stays in-cluster,
+    # and there is no load balancer status to copy onto Ingress objects.
+    service:
+      type: ClusterIP
+    providers:
+      kubernetesIngress:
+        publishedService:
+          enabled: false
     ports:
       websecure:
         hostPort: 443
