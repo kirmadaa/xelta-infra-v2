@@ -153,3 +153,9 @@ variable "join_token_secret_arn" {
   description = "ARN of the join-token SecureString parameter. When set, the bootstrap script publishes the server's current token there if the parameter does not exist yet (migration and recovery)."
   default     = null
 }
+
+variable "enable_traefik_host_port" {
+  type        = bool
+  description = "Make the bundled Traefik listen on port 443 of the k3s server node. Needed because servicelb is disabled and Kong reaches k3s services on the server IP."
+  default     = false
+}

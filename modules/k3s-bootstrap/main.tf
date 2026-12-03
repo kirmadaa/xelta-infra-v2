@@ -47,6 +47,7 @@ locals {
     secrets_key    = var.secrets_kms_key_arn
     git_repo_url   = var.git_repo_url
 
+    traefik_host_port = var.enable_traefik_host_port
     valkey_enabled    = var.enable_valkey
     valkey_env_bucket = coalesce(var.valkey_env_bucket, "unused")
   })
@@ -55,6 +56,8 @@ locals {
     image     = var.valkey_image
     maxmemory = var.valkey_maxmemory
   }) : ""
+
+  traefik_manifest = var.enable_traefik_host_port ? file("${path.module}/templates/traefik.yaml.tpl") : ""
 }
 
 # ---------------------------------------------------------------------------
@@ -156,6 +159,17 @@ resource "aws_s3_object" "valkey" {
   bucket                 = aws_s3_bucket.bootstrap.id
   key                    = "${local.prefix}/valkey.yaml"
   content                = local.valkey_manifest
+  content_type           = "application/x-yaml"
+  server_side_encryption = "aws:kms"
+  kms_key_id             = var.kms_key_arn
+}
+
+resource "aws_s3_object" "traefik" {
+  count = var.enable_traefik_host_port ? 1 : 0
+
+  bucket                 = aws_s3_bucket.bootstrap.id
+  key                    = "${local.prefix}/traefik.yaml"
+  content                = local.traefik_manifest
   content_type           = "application/x-yaml"
   server_side_encryption = "aws:kms"
   kms_key_id             = var.kms_key_arn
@@ -277,13 +291,14 @@ resource "aws_ssm_association" "apply" {
 
   # Re-apply when the server is replaced or the manifests change.
   parameters = {
-    ManifestsHash = sha256(join("", [local.argocd_manifest, local.root_app_manifest, local.valkey_manifest, local.apply_script]))
+    ManifestsHash = sha256(join("", [local.argocd_manifest, local.root_app_manifest, local.valkey_manifest, local.traefik_manifest, local.apply_script]))
   }
 
   depends_on = [
     aws_s3_object.argocd,
     aws_s3_object.root_app,
     aws_s3_object.valkey,
+    aws_s3_object.traefik,
     aws_iam_role_policy.server_bootstrap,
   ]
 }
