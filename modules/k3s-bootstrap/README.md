@@ -44,6 +44,7 @@ module "k3s_bootstrap" {
 | `valkey_maxmemory` | Valkey maxmemory (eviction is off; writes fail at the limit rather than dropping sessions or queue jobs). | `string` | `"1gb"` |
 | `join_token_secret_arn` | ARN of the join-token SecureString parameter. When set, the bootstrap script publishes the server's current token there if the parameter does not exist yet (migration and recovery). | `string` | `null` |
 | `enable_traefik_host_port` | Make the bundled Traefik listen on port 443 of the k3s server node. Needed because servicelb is disabled and Kong reaches k3s services on the server IP. | `bool` | `false` |
+| `traefik_trusted_cidrs` | CIDRs whose X-Forwarded-* headers Traefik keeps (the VPC range Kong calls from). Empty keeps Traefik's default of trusting none. | `list(string)` | `[]` |
 
 ## Outputs
 

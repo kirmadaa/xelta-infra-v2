@@ -57,7 +57,9 @@ locals {
     maxmemory = var.valkey_maxmemory
   }) : ""
 
-  traefik_manifest = var.enable_traefik_host_port ? file("${path.module}/templates/traefik.yaml.tpl") : ""
+  traefik_manifest = var.enable_traefik_host_port ? templatefile("${path.module}/templates/traefik.yaml.tpl", {
+    trusted_cidrs = var.traefik_trusted_cidrs
+  }) : ""
 }
 
 # ---------------------------------------------------------------------------

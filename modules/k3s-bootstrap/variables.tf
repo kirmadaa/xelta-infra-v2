@@ -159,3 +159,14 @@ variable "enable_traefik_host_port" {
   description = "Make the bundled Traefik listen on port 443 of the k3s server node. Needed because servicelb is disabled and Kong reaches k3s services on the server IP."
   default     = false
 }
+
+variable "traefik_trusted_cidrs" {
+  type        = list(string)
+  description = "CIDRs whose X-Forwarded-* headers Traefik keeps (the VPC range Kong calls from). Empty keeps Traefik's default of trusting none."
+  default     = []
+
+  validation {
+    condition     = alltrue([for c in var.traefik_trusted_cidrs : can(cidrhost(c, 0)) && !endswith(c, "/0")])
+    error_message = "traefik_trusted_cidrs must be valid CIDRs and must not trust every address."
+  }
+}

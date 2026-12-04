@@ -13,6 +13,12 @@ spec:
     ports:
       websecure:
         hostPort: 443
+%{ if length(trusted_cidrs) > 0 ~}
+        # Keep the X-Forwarded-* headers sent by these callers (Kong). Traefik otherwise
+        # replaces them, and services see Kong's address as the client.
+        forwardedHeaders:
+          trustedIPs: ${jsonencode(trusted_cidrs)}
+%{ endif ~}
     # One replica holds the host port, so the old pod must stop before the new one starts.
     updateStrategy:
       type: RollingUpdate
