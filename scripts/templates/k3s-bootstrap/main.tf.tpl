@@ -223,6 +223,13 @@ data "aws_iam_policy_document" "external_secrets" {
   }
 }
 
+# @@IF traefik443
+# Kong calls Traefik from inside the VPC; Traefik keeps its X-Forwarded-* headers.
+data "aws_ssm_parameter" "vpc_cidr" {
+  name = "${local.ssm}/network/vpc_cidr"
+}
+
+# @@END
 # @@IF redis
 # ---------------------------------------------------------------------------
 # Valkey (Redis-compatible) on the k3s server: 6379 from Kong and the backend to
@@ -277,6 +284,7 @@ module "bootstrap" {
   join_token_secret_arn      = local.join_token_arn
   # @@IF traefik443
   enable_traefik_host_port = true
+  traefik_trusted_cidrs    = [nonsensitive(data.aws_ssm_parameter.vpc_cidr.value)]
   # @@END
   # @@IF redis
   enable_valkey              = true

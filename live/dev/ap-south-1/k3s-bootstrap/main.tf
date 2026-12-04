@@ -223,6 +223,11 @@ data "aws_iam_policy_document" "external_secrets" {
   }
 }
 
+# Kong calls Traefik from inside the VPC; Traefik keeps its X-Forwarded-* headers.
+data "aws_ssm_parameter" "vpc_cidr" {
+  name = "${local.ssm}/network/vpc_cidr"
+}
+
 # ---------------------------------------------------------------------------
 # Valkey (Redis-compatible) on the k3s server: 6379 from Kong and the backend to
 # the server. The password is kept in the ECS env bucket (services/valkey/.env) and
@@ -274,6 +279,7 @@ module "bootstrap" {
   git_credentials_secret_arn = local.git_credentials_arn
   join_token_secret_arn      = local.join_token_arn
   enable_traefik_host_port   = true
+  traefik_trusted_cidrs      = [nonsensitive(data.aws_ssm_parameter.vpc_cidr.value)]
   enable_valkey              = true
   valkey_env_bucket          = nonsensitive(data.aws_ssm_parameter.env_bucket.value)
 
