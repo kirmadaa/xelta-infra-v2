@@ -18,7 +18,7 @@ module "kong" {
 | Name | Description | Type | Default |
 | --- | --- | --- | --- |
 | `org` | Organisation short-name (e.g. xelta). | `string` | **required** |
-| `env` | Deployment environment (dev \| prep \| prod). | `string` | **required** |
+| `env` | Deployment environment (dev \| prep \| preprod \| prod). | `string` | **required** |
 | `region` | AWS region (e.g. ap-south-1). | `string` | **required** |
 | `region_short` | Short region identifier used in resource names (e.g. aps1). | `string` | **required** |
 | `cluster_name` | ECS cluster name. | `string` | **required** |
@@ -45,6 +45,7 @@ module "kong" {
 | `image_renders_config` | true when kong_image is the xlt-kong image: it carries the xelta-session plugin and renders its own config from the container environment at start (docker/entrypoint.sh). The S3 kong.yml init container, its volume and the KONG_PLUGINS / KONG_DECLARATIVE_CONFIG overrides are then omitted. false keeps the stock-image flow. | `bool` | `false` |
 | `env_bucket_arn` | ARN of the regional ECS env-file bucket. With env_file_object_keys, Kong loads its environment from services/kong/<key> in this bucket. | `string` | `null` |
 | `env_file_object_keys` | Object keys, relative to services/kong/ in the env bucket, loaded as environmentFiles. | `list(string)` | `[]` |
+| `force_destroy` | Let terraform destroy delete the bucket with its contents. Only for throwaway environments (preprod). | `bool` | `false` |
 
 ## Outputs
 

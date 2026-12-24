@@ -19,7 +19,7 @@ on:
         description: Environment to destroy
         type: choice
         required: true
-        options: [dev, prep, prod]
+        options: [dev, prep, preprod, prod]
       action:
         description: preview (destroy plan only) or destroy
         type: choice
@@ -43,13 +43,14 @@ on:
           - k3s-bootstrap
           - ecs
           - k3s
+          - data
           - connectivity
           - global/ecr
           - network
           - global/security
           - global/iam
       confirm:
-        description: To destroy, type the environment name again (dev, prep or prod)
+        description: To destroy, type the environment name again (dev, prep, preprod or prod)
         type: string
         required: false
 

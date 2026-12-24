@@ -159,6 +159,9 @@ module "ecs_cluster" {
   kms_key_arn      = local.kms_data_arn
   logs_kms_key_arn = local.kms_logs_arn
   namespace_name   = local.namespace_name
+  # @@IF ephemeral
+  force_destroy    = true
+  # @@END
 
   tags = local.tags
 }
@@ -170,7 +173,11 @@ module "ecs_cluster" {
 
 resource "aws_s3_bucket" "alb_logs" {
   bucket        = "${local.name_prefix}-alb-logs-${local.account}"
+  # @@IF ephemeral
+  force_destroy = true
+  # @@ELSE
   force_destroy = false
+  # @@END
 
   tags = merge(local.tags, { Name = "${local.name_prefix}-alb-logs" })
 }
@@ -421,6 +428,9 @@ module "kong" {
 
   kong_image           = local.kong_image
   config_fetcher_image = local.config_fetcher_image
+  # @@IF ephemeral
+  force_destroy        = true
+  # @@END
 
   # @@IF bootstrap
   # Stock Kong with the baseline kong.yml from S3. The xlt-kong pipeline switches the

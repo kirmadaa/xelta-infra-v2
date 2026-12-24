@@ -5,19 +5,19 @@
 # Terraform creates the lists (modules/security-groups) and ignores their entries;
 # this script keeps the entries current. Run weekly from CI (cloudflare-ip-refresh.yml).
 #
-# Usage: scripts/update-cloudflare-ips.sh <prod|dev> [--dry-run]
-#   prod  covers ap-south-1, eu-north-1 and us-east-2 (prep shares the prod ALB)
+# Usage: scripts/update-cloudflare-ips.sh <prod|preprod|dev> [--dry-run]
+#   prod, preprod  covers ap-south-1, eu-north-1 and us-east-2 (prep shares the prod ALB)
 #   dev   covers ap-south-1 only
 set -euo pipefail
 
-ENVIRONMENT="${1:?usage: $0 <prod|dev> [--dry-run]}"
+ENVIRONMENT="${1:?usage: $0 <prod|preprod|dev> [--dry-run]}"
 DRY_RUN="${2:-}"
 ORG="${ORG:-xelta}"
 
 case "$ENVIRONMENT" in
-  prod) REGIONS=("ap-south-1:aps1" "eu-north-1:eun1" "us-east-2:use2") ;;
+  prod|preprod) REGIONS=("ap-south-1:aps1" "eu-north-1:eun1" "us-east-2:use2") ;;
   dev)  REGIONS=("ap-south-1:aps1") ;;
-  *) echo "environment must be prod or dev" >&2; exit 2 ;;
+  *) echo "environment must be prod, preprod or dev" >&2; exit 2 ;;
 esac
 
 echo "Fetching Cloudflare IPv4 ranges"

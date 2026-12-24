@@ -127,3 +127,9 @@ variable "tags" {
   description = "Additional tags merged onto every resource."
   default     = {}
 }
+
+variable "use_spot" {
+  type        = bool
+  description = "Run the node on Spot. After an interruption the group launches a replacement that takes the data volume and fixed IP back, so data survives but the node is away for a few minutes."
+  default     = false
+}

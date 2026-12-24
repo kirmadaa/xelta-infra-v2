@@ -50,3 +50,9 @@ variable "tags" {
   description = "Additional tags merged onto every resource."
   default     = {}
 }
+
+variable "force_destroy" {
+  type        = bool
+  description = "Let terraform destroy delete the bucket with its contents. Only for throwaway environments (preprod)."
+  default     = false
+}

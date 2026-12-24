@@ -45,3 +45,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "manage_ebs_account_defaults" {
+  description = "Set the account-wide EBS encryption default and its key in this region. Exactly one environment per account and region may own it: set false for an environment that shares an account (preprod inside dev's), otherwise it overwrites the owner's setting and switches encryption off when destroyed."
+  type        = bool
+  default     = true
+}

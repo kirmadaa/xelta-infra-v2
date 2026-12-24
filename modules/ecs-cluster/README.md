@@ -27,6 +27,7 @@ module "ecs_cluster" {
 | `logs_kms_key_arn` | ARN of the KMS key that encrypts CloudWatch log groups. | `string` | **required** |
 | `namespace_name` | Cloud Map private DNS namespace. Defaults to ecs.<region>.platform.internal, a child of the region's private zone so the two never collide. | `string` | `null` |
 | `tags` | Additional tags merged onto every resource. | `map(string)` | `{}` |
+| `force_destroy` | Let terraform destroy delete the bucket with its contents. Only for throwaway environments (preprod). | `bool` | `false` |
 
 ## Outputs
 

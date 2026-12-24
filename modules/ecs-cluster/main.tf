@@ -89,7 +89,7 @@ resource "aws_service_discovery_private_dns_namespace" "this" {
 
 resource "aws_s3_bucket" "env" {
   bucket        = "${local.name_prefix}-ecs-env-${local.account_id}"
-  force_destroy = false
+  force_destroy = var.force_destroy
 
   tags = merge(local.base_tags, { Name = "${local.name_prefix}-ecs-env" })
 }

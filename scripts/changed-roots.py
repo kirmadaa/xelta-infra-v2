@@ -5,10 +5,10 @@
   changed-roots.py --base origin/main    roots affected by the diff against a ref:
                                          roots whose own files changed, plus roots that
                                          use a changed module directly or through other modules
-  changed-roots.py ... --env prod        restrict to one environment (prod, prep, dev)
+  changed-roots.py ... --env prod        restrict to one environment (prod, preprod, prep, dev)
   changed-roots.py ... --region eu-north-1   restrict to one region (global and connectivity roots are
                                          kept only when --region is "all" or "global")
-  changed-roots.py ... --layer ecs       restrict to one layer (network, k3s, ecs, k3s-bootstrap,
+  changed-roots.py ... --layer ecs       restrict to one layer (network, data, k3s, ecs, k3s-bootstrap,
                                          observability, global/iam, global/security, global/ecr,
                                          connectivity)
 
@@ -29,9 +29,9 @@ ROOT = Path(__file__).resolve().parent.parent
 # Lower rank applies first. Layers with equal rank are independent of each other.
 RANK = {
     "global/iam": 0, "global/security": 1, "network": 2, "global/ecr": 3, "connectivity": 4,
-    "k3s": 5, "ecs": 5, "k3s-bootstrap": 6, "observability": 7,
+    "data": 5, "k3s": 6, "ecs": 6, "k3s-bootstrap": 7, "observability": 8,
 }
-ENV_ORDER = {"dev": 0, "prep": 1, "prod": 2}
+ENV_ORDER = {"dev": 0, "prep": 1, "preprod": 2, "prod": 3}
 
 
 def all_roots() -> list[Path]:

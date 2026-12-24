@@ -40,6 +40,7 @@ module "ec2_single_node" {
 | `user_data` | Shell script run after the data volume is mounted. It receives no secrets; fetch them from Parameter Store (SecureString) at boot. | `string` | **required** |
 | `health_check_grace_period` | Seconds after launch before ASG health checks can replace the instance. | `number` | `600` |
 | `tags` | Additional tags merged onto every resource. | `map(string)` | `{}` |
+| `use_spot` | Run the node on Spot. After an interruption the group launches a replacement that takes the data volume and fixed IP back, so data survives but the node is away for a few minutes. | `bool` | `false` |
 
 ## Outputs
 

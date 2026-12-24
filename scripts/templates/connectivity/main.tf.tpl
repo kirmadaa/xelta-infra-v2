@@ -166,3 +166,25 @@ module "private_dns" {
 
   depends_on = [module.peering_aps1_eun1, module.peering_aps1_use2, module.peering_eun1_use2]
 }
+
+# The module publishes every zone ID through the default provider (ap-south-1).
+# Layers read their inputs from their own region, so publish the other two there.
+resource "aws_ssm_parameter" "zone_id_eun1" {
+  provider = aws.eun1
+
+  name        = "/platform/tf/@@ENV@@/eu-north-1/private-dns/zone_id"
+  type        = "String"
+  value       = module.private_dns["eun1"].zone_id
+  description = "Private hosted zone ID for eu-north-1.platform.internal"
+  tags        = local.tags
+}
+
+resource "aws_ssm_parameter" "zone_id_use2" {
+  provider = aws.use2
+
+  name        = "/platform/tf/@@ENV@@/us-east-2/private-dns/zone_id"
+  type        = "String"
+  value       = module.private_dns["use2"].zone_id
+  description = "Private hosted zone ID for us-east-2.platform.internal"
+  tags        = local.tags
+}

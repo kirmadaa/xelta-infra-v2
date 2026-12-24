@@ -10,11 +10,11 @@ variable "org" {
 
 variable "env" {
   type        = string
-  description = "Deployment environment (dev | prep | prod)."
+  description = "Deployment environment (dev | prep | preprod | prod)."
 
   validation {
-    condition     = contains(["dev", "prep", "prod"], var.env)
-    error_message = "env must be one of: dev, prep, prod."
+    condition     = contains(["dev", "prep", "preprod", "prod"], var.env)
+    error_message = "env must be one of: dev, prep, preprod, prod."
   }
 }
 
@@ -164,4 +164,10 @@ variable "env_file_object_keys" {
   type        = list(string)
   description = "Object keys, relative to services/kong/ in the env bucket, loaded as environmentFiles."
   default     = []
+}
+
+variable "force_destroy" {
+  type        = bool
+  description = "Let terraform destroy delete the bucket with its contents. Only for throwaway environments (preprod)."
+  default     = false
 }

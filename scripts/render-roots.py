@@ -91,6 +91,28 @@ ENVS = {
     ),
 }
 
+# Throwaway copy of the production request path: frontend, backend and Kong in all three
+# regions, all on Spot, no k3s. It lives in dev's account, borrows dev's permission boundary
+# and global state bucket, and is removed with the destroy workflow (docs/preprod.md).
+ENVS["preprod"] = dict(
+    regions=list(REGIONS),
+    iam_env="dev", zone_env="preprod", host_env="preprod",
+    host_prefix="preprod.", dns_prefix="", deletion_protection="false",
+    min_tasks=1, desired_tasks=1, max_tasks=2,
+    strategy=SPOT_ONLY_STRATEGY, namespace_name='"ecs.preprod.{region}.platform.internal"',
+    rule_app=10, rule_api=20,
+    layers=[
+        ("network", "network", {"own_alb", "ephemeral"}),
+        ("data", "data", set()),
+        ("ecs", "ecs", {"own_alb", "ephemeral"}),
+    ],
+)
+PREPROD_NETS = {
+    "ap-south-1": dict(vpc="10.50.0.0/16", pod="10.150.0.0/16", svc="10.250.0.0/16"),
+    "eu-north-1": dict(vpc="10.60.0.0/16", pod="10.160.0.0/16", svc="10.251.0.0/16"),
+    "us-east-2": dict(vpc="10.70.0.0/16", pod="10.170.0.0/16", svc="10.252.0.0/16"),
+}
+
 PREP_SUBNETS = dict(app=("10.10.64.0/24", "10.10.65.0/24"), k8s=("10.10.66.0/24", "10.10.67.0/24"))
 PREP_POD, PREP_SVC = "10.111.0.0/16", "10.211.0.0/16"
 DEV_VPC, DEV_POD, DEV_SVC = "10.40.0.0/16", "10.140.0.0/16", "10.240.0.0/16"
@@ -104,6 +126,8 @@ GLOBAL_ROOTS = [
     ("prod", "global/ecr", "global-ecr", "us-east-2", {"aps1": "ap-south-1", "eun1": "eu-north-1"}, False),
     ("prod", "connectivity", "connectivity", "ap-south-1",
      {"aps1": "ap-south-1", "eun1": "eu-north-1", "use2": "us-east-2"}, False),
+    ("preprod", "connectivity", "connectivity", "ap-south-1",
+     {"aps1": "ap-south-1", "eun1": "eu-north-1", "use2": "us-east-2"}, False),
     ("dev", "global/iam", "global-iam", "us-east-2", {}, False),
     ("dev", "global/security", "global-security", "us-east-2",
      {"aps1": "ap-south-1", "eun1": "eu-north-1", "use2": "us-east-2"}, False),
@@ -113,11 +137,14 @@ STATE_BUCKETS = {
     "prod": ["global", "aps1", "eun1", "use2"],
     "prep": ["aps1"],
     "dev": ["global", "aps1"],
+    "preprod": [],
 }
-GH_ENVIRONMENTS = {"prod": ["prod", "prep"], "dev": ["dev"]}
+# Environments whose state lives in another environment's bucket: (bucket, region).
+SHARED_STATE = {"preprod": ("xelta-dev-global-tfstate", "us-east-2")}
+GH_ENVIRONMENTS = {"prod": ["prod", "prep"], "dev": ["dev"], "preprod": []}
 # Region of the registry the image pipelines push to: prod keeps the us-east-2 hub; dev pushes
 # to its own region so ECS pulls stay in-region.
-ECR_REGION = {"prod": "us-east-2", "dev": "ap-south-1"}
+ECR_REGION = {"prod": "us-east-2", "dev": "ap-south-1", "preprod": "ap-south-1"}
 # Application repositories whose pipelines deploy to ECS (OIDC trust in global/iam).
 # Branch the Argo CD root Application tracks per environment (bootstrap/<region>/ in GITOPS_REPO_URL).
 # ecr-credential-provider download for nodes whose AMI does not bake it (the kubelet cannot pull
@@ -132,6 +159,7 @@ GIT_REVISION = {"prod": "main", "prep": "main", "dev": "xelta-gitops"}
 
 CI_GITHUB_REPOS = {
     "prod": [],
+    "preprod": [],
     "dev": ["matchbest-group/app-xelta", "matchbest-group/app-xelta-frontend", "matchbest-group/xlt-kong", "matchbest-group/xlt-platform-workflows",
             # xlt-kong has GitHub's immutable OIDC subject on: owner@id/repo@id replaces owner/repo.
             "matchbest-group@236844258/xlt-kong@1459682774",
@@ -164,10 +192,15 @@ def values(env: str, region: str, layer: str, template: str) -> dict[str, str]:
         pod, svc = PREP_POD, PREP_SVC
     if env == "dev":
         vpc, pod, svc, remote = DEV_VPC, DEV_POD, DEV_SVC, []
+    if env == "preprod":
+        n = PREPROD_NETS[region]
+        vpc, pod, svc = n["vpc"], n["pod"], n["svc"]
+        remote = [v["vpc"] for k, v in PREPROD_NETS.items() if k != region]
+    state_bucket, state_region = SHARED_STATE.get(env, (f"xelta-{env}-{r['short']}-tfstate", region))
     extra, extra_cfg = "", ""
     v = {
         "ENV": env, "REGION": region, "SHORT": r["short"], "LAYER": layer, "TEMPLATE": template,
-        "STATE_BUCKET": f"xelta-{env}-{r['short']}-tfstate",
+        "STATE_BUCKET": state_bucket, "STATE_REGION": state_region,
         "VPC_CIDR": vpc, "POD_CIDR": pod, "SVC_CIDR": svc,
         "REMOTE_VPC_CIDRS": hcl_list(remote),
         "CREATE_PRIVATE_DNS": "true" if env == "dev" else "false",
@@ -175,16 +208,16 @@ def values(env: str, region: str, layer: str, template: str) -> dict[str, str]:
         "HOST_PREFIX": e["host_prefix"], "DNS_PREFIX": e["dns_prefix"],
         "DELETION_PROTECTION": e["deletion_protection"],
         "MIN_TASKS": str(e["min_tasks"]), "DESIRED_TASKS": str(e["desired_tasks"]), "MAX_TASKS": str(e["max_tasks"]),
-        "CAPACITY_STRATEGY": e["strategy"], "NAMESPACE_NAME": e["namespace_name"],
-        "K3S_INSTANCE_TYPE": e["k3s_instance"], "AGENT_TYPES": e["agent_types"],
-        "AGENT_MAX": str(e["agent_max"]), "K3S_DATA_GB": str(e["k3s_data_gb"]),
+        "CAPACITY_STRATEGY": e["strategy"], "NAMESPACE_NAME": e["namespace_name"].format(region=region),
+        "K3S_INSTANCE_TYPE": e.get("k3s_instance", ""), "AGENT_TYPES": e.get("agent_types", "[]"),
+        "AGENT_MAX": str(e.get("agent_max", 0)), "K3S_DATA_GB": str(e.get("k3s_data_gb", 0)),
         "RULE_PRIORITY_APP": str(e["rule_app"]), "RULE_PRIORITY_API": str(e["rule_api"]),
         "IS_HUB": "true" if (env == "prod" and region == "ap-south-1") else "false",
         "APP_CIDR_0": PREP_SUBNETS["app"][0], "APP_CIDR_1": PREP_SUBNETS["app"][1],
         "K8S_CIDR_0": PREP_SUBNETS["k8s"][0], "K8S_CIDR_1": PREP_SUBNETS["k8s"][1],
         "EXTRA_PROVIDERS": extra, "EXTRA_PROVIDER_CONFIG": extra_cfg,
-        "GIT_REVISION": GIT_REVISION[env],
-        "ECR_PROVIDER_URL": "null" if ECR_CREDENTIAL_PROVIDER_URL[env] is None else '"' + ECR_CREDENTIAL_PROVIDER_URL[env] + '"',
+        "GIT_REVISION": GIT_REVISION.get(env, "main"),
+        "ECR_PROVIDER_URL": "null" if ECR_CREDENTIAL_PROVIDER_URL.get(env) is None else '"' + ECR_CREDENTIAL_PROVIDER_URL[env] + '"',
     }
     return v
 
@@ -244,7 +277,8 @@ def render_global(env, path, template, default_region, aliases, cloudflare):
         providers += "\n" + provider_block(alias, region, env, component)
     extra = ""
     vals = {
-        "ENV": env, "PATH": path, "TEMPLATE": template, "PROVIDERS": providers.rstrip("\n"),
+        "ENV": env, "PATH": path, "TEMPLATE": template,
+        "STATE_BUCKET": SHARED_STATE.get(env, (f"xelta-{env}-global-tfstate",))[0], "PROVIDERS": providers.rstrip("\n"),
         "EXTRA_PROVIDERS": extra,
         "GH_ENVIRONMENTS": hcl_list(GH_ENVIRONMENTS[env]),
         "CI_GITHUB_REPOS": hcl_list(CI_GITHUB_REPOS[env]),

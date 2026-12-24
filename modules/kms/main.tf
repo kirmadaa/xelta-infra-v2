@@ -254,10 +254,14 @@ resource "aws_ssm_parameter" "state_key_arn" {
 # ---------------------------------------------------------------------------
 
 resource "aws_ebs_encryption_by_default" "this" {
+  count = var.manage_ebs_account_defaults ? 1 : 0
+
   enabled = true
 }
 
 resource "aws_ebs_default_kms_key" "this" {
+  count = var.manage_ebs_account_defaults ? 1 : 0
+
   key_arn    = aws_kms_key.data.arn
   depends_on = [aws_ebs_encryption_by_default.this]
 }

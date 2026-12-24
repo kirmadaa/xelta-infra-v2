@@ -171,6 +171,13 @@ resource "aws_launch_template" "this" {
   instance_type = var.instance_type
   ebs_optimized = true
 
+  dynamic "instance_market_options" {
+    for_each = var.use_spot ? [1] : []
+    content {
+      market_type = "spot"
+    }
+  }
+
   iam_instance_profile {
     arn = aws_iam_instance_profile.this.arn
   }

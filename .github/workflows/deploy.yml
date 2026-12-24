@@ -6,6 +6,7 @@ name: Deploy
 #
 #   dev   one account, 100% Fargate Spot
 #   prep  shares the production account, 100% Fargate Spot (apply prod network and ecs first)
+#   preprod  throwaway FE/BE/Kong + databases in three regions, dev account, 100% Spot (docs/preprod.md)
 #   prod  three regions; per service: 1 task always on-demand, the rest 20% on-demand / 80% Spot
 #
 # The GitHub environment of the same name gates the run: put required reviewers on
@@ -18,7 +19,7 @@ on:
         description: Environment to deploy
         type: choice
         required: true
-        options: [dev, prep, prod]
+        options: [dev, prep, preprod, prod]
       action:
         description: plan only, or plan and apply
         type: choice
@@ -43,6 +44,7 @@ on:
           - network
           - global/ecr
           - connectivity
+          - data
           - k3s
           - ecs
           - k3s-bootstrap

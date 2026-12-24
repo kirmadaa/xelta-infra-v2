@@ -10,7 +10,7 @@ terraform {
 @@EXTRA_PROVIDERS@@  }
 
   backend "s3" {
-    bucket       = "xelta-@@ENV@@-global-tfstate"
+    bucket       = "@@STATE_BUCKET@@"
     key          = "@@ENV@@/@@PATH@@/terraform.tfstate"
     region       = "us-east-2"
     use_lockfile = true

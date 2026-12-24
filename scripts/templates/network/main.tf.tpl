@@ -39,6 +39,12 @@ module "kms" {
   region       = local.region
   region_short = local.region_short
 
+  # @@IF ephemeral
+  # This environment shares dev's account, which owns the account-wide EBS defaults.
+  manage_ebs_account_defaults = false
+  deletion_window_in_days     = 7
+
+  # @@END
   tags = local.tags
 }
 
@@ -51,7 +57,11 @@ module "network" {
   region_short = local.region_short
 
   vpc_cidr         = local.vpc_cidr
+  # @@IF ephemeral
+  enable_flow_logs = false # throwaway environment
+  # @@ELSE
   enable_flow_logs = true
+  # @@END
   kms_key_arn      = module.kms.logs_key_arn
 
   tags = local.tags

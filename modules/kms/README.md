@@ -24,6 +24,7 @@ module "kms" {
 | `deletion_window_in_days` | Number of days between scheduling a KMS key for deletion and actual deletion. Must be between 7 and 30. | `number` | `30` |
 | `enable_key_rotation` | Whether to enable automatic annual key rotation for every CMK. | `bool` | `true` |
 | `tags` | Additional tags merged onto every resource created by this module. | `map(string)` | `{}` |
+| `manage_ebs_account_defaults` | Set the account-wide EBS encryption default and its key in this region. Exactly one environment per account and region may own it: set false for an environment that shares an account (preprod inside dev's), otherwise it overwrites the owner's setting and switches encryption off when destroyed. | `bool` | `true` |
 
 ## Outputs
 

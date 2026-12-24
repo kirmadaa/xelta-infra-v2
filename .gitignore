@@ -35,3 +35,6 @@ Thumbs.db
 
 # Lambda build output
 .build/
+
+# Preprod env file templates (scripts/preprod.sh env)
+preprod-env/

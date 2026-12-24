@@ -101,3 +101,4 @@ Runbooks in [docs/runbooks](docs/runbooks): regional failover, k3s cluster loss,
 - [docs/deployment-order.md](docs/deployment-order.md): apply order and first deployment
 - [docs/architecture-decisions.md](docs/architecture-decisions.md): where the build departs from the PRD, and open items
 - [docs/data-repository-contract.md](docs/data-repository-contract.md): what the database repository consumes and must provide
+- [docs/preprod.md](docs/preprod.md): the throwaway three-region preprod: create, test, destroy

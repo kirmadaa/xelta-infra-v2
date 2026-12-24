@@ -60,7 +60,7 @@ locals {
 
 resource "aws_s3_bucket" "config" {
   bucket        = "${local.name_prefix}-kong-config-${local.account_id}"
-  force_destroy = false
+  force_destroy = var.force_destroy
 
   tags = merge(local.base_tags, { Name = "${local.name_prefix}-kong-config" })
 }

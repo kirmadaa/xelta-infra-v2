@@ -30,6 +30,7 @@ PURPOSE = {
     "ecs-fargate-service": ("A Fargate service: task definition logging to CloudWatch Logs, per-service execution and task roles, the one-on-demand-then-20/80 Spot strategy, autoscaling and Cloud Map registration.", "PRD s7"),
     "kong": ("Kong OSS (DB-less) on Fargate with a config bucket and a baseline `kong.yml` that only answers `/healthz`. Developers own the configuration afterwards.", "PRD s8"),
     "ec2-single-node": ("An Auto Scaling group of exactly one instance with an encrypted persistent data volume and a fixed private IP, both re-acquired by user data on replacement.", "PRD s9, s19"),
+    "data-node": ("One Spot instance running PostgreSQL and Valkey for throwaway environments (preprod): a regional PostgreSQL of its own and a Valkey that is either the primary or a replica of the primary region. Production's data tier lives in the data repository.", "data contract"),
     "k3s-server": ("The k3s server: single-node ASG, hardened k3s configuration, hourly etcd snapshots to S3 and a self-hosted OIDC issuer for IRSA.", "PRD s9"),
     "k3s-agents": ("Spot-only agent ASG from zero, the Node Termination Handler queue and the Lambda that adds an agent when the utilisation alert fires.", "PRD s9, s10"),
     "k3s-bootstrap": ("Argo CD and the root Application delivered through Systems Manager, plus the IRSA roles for the platform add-ons.", "PRD s13, s19"),
