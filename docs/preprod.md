@@ -45,6 +45,27 @@ Leave `FRONTEND_IMAGE`, `BACKEND_IMAGE` and `KONG_IMAGE` unset for preprod: the 
 
 The frontend image may have dev's API address baked in at build time. If so, build one for the preprod API hostname first.
 
+## Jump host
+
+One Spot `t4g.small` in ap-south-1 with a fixed public IP (layer `jump`) reaches the PostgreSQL and Redis of all three regions over the private peering. The databases themselves stay private.
+
+1. On the `preprod` GitHub environment, set the variables `JUMP_SSH_PUBLIC_KEY` (one line, for example the content of `~/.ssh/id_ed25519.pub`; never the private key) and `JUMP_ALLOWED_CIDRS` (your public IPv4 address; several separated by commas). `0.0.0.0/0` is refused. With neither set, SSH stays closed and only Session Manager works.
+2. Actions, `Deploy`, from this branch: environment `preprod`, action `apply`, region `all`, layer `jump`. The end of the apply log prints `public_ip` and `instance_id`.
+3. Copy a dump over and load it (`in`, `eu` or `us`):
+
+   ```bash
+   scp my.dump ec2-user@<public_ip>:
+   ssh ec2-user@<public_ip>
+   xdb check
+   xdb restore eu my.dump
+   ```
+
+`xdb restore` takes `.sql`, `.sql.gz` or a `pg_dump -Fc` file and is all or nothing: on an error the database stays as it was. Make plain SQL dumps with `pg_dump --no-owner --no-privileges`, because dev's roles do not exist here. `xdb dump`, `xdb psql` and `xdb redis` do what they say. For a desktop client, tunnel: `ssh -L 5433:pg-regional.eu-north-1.platform.internal:5432 ec2-user@<public_ip>`.
+
+Each database node has a 10 GB disk shared by PostgreSQL and Redis (`data_volume_size` in `modules/data-node`). The jump host's 30 GB disk is lost when the host is replaced, for example after changing the SSH key; its IP is kept. Anyone who can log in can read all three databases, so use test data, not customer data: loading EU customers' data through Mumbai breaks the residency rule this environment is meant to test.
+
+If the apply fails with insufficient Spot capacity, change `az_index` or `instance_type` in `scripts/templates/jump/variables.tf.tpl` and render again. To remove only the host: `Destroy` with layer `jump`.
+
 ## Test
 
 ```bash

@@ -134,6 +134,8 @@ GLOBAL_ROOTS = [
      {"aps1": "ap-south-1", "eun1": "eu-north-1", "use2": "us-east-2"}, False),
     ("preprod", "connectivity", "connectivity", "ap-south-1",
      {"aps1": "ap-south-1", "eun1": "eu-north-1", "use2": "us-east-2"}, False),
+    ("preprod", "jump", "jump", "ap-south-1",
+     {"aps1": "ap-south-1", "eun1": "eu-north-1", "use2": "us-east-2"}, False),
     ("dev", "global/iam", "global-iam", "us-east-2", {}, False),
     ("dev", "global/security", "global-security", "us-east-2",
      {"aps1": "ap-south-1", "eun1": "eu-north-1", "use2": "us-east-2"}, False),
@@ -275,6 +277,58 @@ def render(env: str, region: str, layer: str, template: str, flags: set[str]) ->
     return files
 
 
+def jump_blocks(env: str, aliases: dict[str, str]) -> dict[str, str]:
+    """Per-region blocks of the jump layer: Terraform cannot loop over providers."""
+    lookups, net, access = "", [], ""
+    for a, region in aliases.items():
+        lookups += f'''data "aws_ssm_parameter" "{a}" {{
+  provider = aws.{a}
+  for_each = toset(["vpc_id", "vpc_cidr"])
+  name     = "/platform/tf/{env}/{region}/network/${{each.value}}"
+}}
+
+data "aws_security_group" "data_{a}" {{
+  provider = aws.{a}
+  vpc_id   = local.net.{a}.vpc_id
+
+  tags = {{ Name = "xelta-{env}-{a}-sg-data" }}
+}}
+
+'''
+        net.append(f'    {a} = {{ vpc_id = nonsensitive(data.aws_ssm_parameter.{a}["vpc_id"].value), '
+                   f'cidr = nonsensitive(data.aws_ssm_parameter.{a}["vpc_cidr"].value) }}')
+        access += f'''resource "aws_vpc_security_group_ingress_rule" "data_{a}" {{
+  provider = aws.{a}
+  for_each = {{ PostgreSQL = 5432, Valkey = 6379 }}
+
+  security_group_id = data.aws_security_group.data_{a}.id
+  description       = "${{each.key}} from the jump host"
+  ip_protocol       = "tcp"
+  from_port         = each.value
+  to_port           = each.value
+  cidr_ipv4         = "${{module.jump_host.private_ip}}/32"
+}}
+
+resource "aws_ssm_association" "allow_postgres_{a}" {{
+  provider = aws.{a}
+
+  name             = "AWS-RunShellScript"
+  association_name = "xelta-{env}-jump-allow-postgres"
+  parameters       = {{ commands = local.allow_postgres }}
+
+  # Fail the apply if the data node did not accept the change.
+  wait_for_success_timeout_seconds = 600
+
+  targets {{
+    key    = "tag:NodeGroup"
+    values = ["xelta-{env}-{a}-data"]
+  }}
+}}
+
+'''
+    return {"LOOKUPS": lookups.rstrip("\n") + "\n", "NET": "\n".join(net), "DATABASE_ACCESS": access.rstrip("\n")}
+
+
 def render_global(env, path, template, default_region, aliases, cloudflare):
     component = path.split("/")[-1]
     buckets = [f"arn:aws:s3:::xelta-{env}-{b}-tfstate" for b in STATE_BUCKETS[env]]
@@ -292,6 +346,8 @@ def render_global(env, path, template, default_region, aliases, cloudflare):
         "CI_GITHUB_REPOS": hcl_list(CI_GITHUB_REPOS[env]),
         "STATE_BUCKET_ARNS": hcl_multiline(buckets),
         "ECR_REGION": ECR_REGION[env],
+        "IAM_ENV": ENVS[env]["iam_env"] if env in ENVS else env,
+        **(jump_blocks(env, aliases) if template == "jump" else {}),
     }
     files = {"terraform.tf": substitute((TEMPLATES / "_terraform-global.tf.tpl").read_text(), vals)}
     for name in ("main", "variables", "outputs"):

@@ -1,0 +1,93 @@
+variable "org" {
+  description = "Organisation slug."
+  type        = string
+}
+
+variable "env" {
+  description = "Environment name."
+  type        = string
+}
+
+variable "region_short" {
+  description = "Short region code used in names."
+  type        = string
+}
+
+variable "vpc_id" {
+  description = "VPC that holds the jump host."
+  type        = string
+}
+
+variable "vpc_cidr" {
+  description = "CIDR of that VPC (a /16). The last /28 becomes the jump host subnet."
+  type        = string
+}
+
+variable "peer_vpcs" {
+  description = "Peered VPCs the host must reach, by any key. The peering connections must exist, requested by vpc_id."
+  type        = map(object({ vpc_id = string, cidr = string }))
+}
+
+variable "database_regions" {
+  description = "Regions whose database passwords the host may read."
+  type        = list(string)
+}
+
+variable "secret_prefix" {
+  description = "Parameter Store prefix of the passwords (<prefix>/<region>/postgres-password and valkey-password)."
+  type        = string
+}
+
+variable "permissions_boundary_arn" {
+  description = "Permission boundary for the instance role."
+  type        = string
+}
+
+variable "ssh_public_key" {
+  description = "OpenSSH public key for ec2-user (GitHub variable JUMP_SSH_PUBLIC_KEY). Empty: Session Manager only. Changing it replaces the host; its files are lost, its addresses are kept."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.ssh_public_key == "" || can(regex("^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+) [A-Za-z0-9+/=]+( [A-Za-z0-9@._-]+)?$", var.ssh_public_key))
+    error_message = "ssh_public_key must be one OpenSSH public key line, for example the content of ~/.ssh/id_ed25519.pub. Never a private key."
+  }
+}
+
+variable "ssh_allowed_cidrs" {
+  description = "Comma-separated public addresses or CIDRs that may use SSH (GitHub variable JUMP_ALLOWED_CIDRS), for example 203.0.113.7."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = alltrue([
+      for c in compact([for c in split(",", var.ssh_allowed_cidrs) : trimspace(c)]) :
+      can(cidrhost(strcontains(c, "/") ? c : "${c}/32", 0)) && (strcontains(c, "/") ? tonumber(split("/", c)[1]) >= 16 : true)
+    ])
+    error_message = "Each entry must be an IPv4 address or a CIDR of /16 or smaller. SSH is never opened to the whole internet."
+  }
+}
+
+variable "instance_type" {
+  description = "arm64 Spot instance type. Change it, or az_index, when Spot capacity is missing."
+  type        = string
+  default     = "t4g.small"
+}
+
+variable "az_index" {
+  description = "Which ap-south-1 zone holds the host. ap-south-1a (0) had no t4g.small Spot capacity."
+  type        = number
+  default     = 1
+}
+
+variable "disk_gb" {
+  description = "Root disk, which also holds the dump files."
+  type        = number
+  default     = 30
+}
+
+variable "tags" {
+  description = "Extra tags."
+  type        = map(string)
+  default     = {}
+}

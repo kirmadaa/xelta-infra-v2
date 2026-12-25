@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Lower rank applies first. Layers with equal rank are independent of each other.
 RANK = {
     "global/iam": 0, "global/security": 1, "network": 2, "global/ecr": 3, "connectivity": 4,
-    "data": 5, "k3s": 6, "ecs": 6, "k3s-bootstrap": 7, "observability": 8,
+    "data": 5, "jump": 6, "k3s": 6, "ecs": 6, "k3s-bootstrap": 7, "observability": 8,
 }
 ENV_ORDER = {"dev": 0, "prep": 1, "preprod": 2, "prod": 3}
 
@@ -42,8 +42,8 @@ def layer_of(root: Path) -> str:
     parts = root.parts  # live/<env>/<region>/<layer> | live/<env>/global/<layer> | live/<env>/connectivity
     if parts[2] == "global":
         return f"global/{parts[3]}"
-    if parts[2] == "connectivity":
-        return "connectivity"
+    if parts[2] in ("connectivity", "jump"):
+        return parts[2]
     return parts[3]
 
 

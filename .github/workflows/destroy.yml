@@ -43,6 +43,7 @@ on:
           - k3s-bootstrap
           - ecs
           - k3s
+          - jump
           - data
           - connectivity
           - global/ecr

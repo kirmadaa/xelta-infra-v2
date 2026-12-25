@@ -45,6 +45,7 @@ on:
           - global/ecr
           - connectivity
           - data
+          - jump
           - k3s
           - ecs
           - k3s-bootstrap
@@ -159,6 +160,8 @@ jobs:
           TF_VAR_frontend_image: ${{ vars.FRONTEND_IMAGE }}
           TF_VAR_backend_image: ${{ vars.BACKEND_IMAGE }}
           TF_VAR_kong_image: ${{ vars.KONG_IMAGE }}
+          TF_VAR_ssh_public_key: ${{ vars.JUMP_SSH_PUBLIC_KEY }}
+          TF_VAR_ssh_allowed_cidrs: ${{ vars.JUMP_ALLOWED_CIDRS }}
         run: terraform plan -input=false -lock-timeout=10m -out=tfplan -no-color | tee plan.txt
 
       - name: Plan summary
