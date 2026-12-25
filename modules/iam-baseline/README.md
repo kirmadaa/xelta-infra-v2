@@ -29,6 +29,7 @@ module "iam_baseline" {
 | `ecs_deploy_role_name_patterns` | IAM role name patterns the ECS deploy role may pass to ECS (task and execution roles). | `list(string)` | `["*-ecs-*-execution", "*-ecs-*-task"]` |
 | `create_oidc_provider` | Create the GitHub OIDC provider. Set false when the account already has one (only one per account is allowed). | `bool` | `true` |
 | `tags` | Additional tags merged onto every resource created by this module. | `map(string)` | `{}` |
+| `app_deploy_environments` | Further environments hosted in this account that the application repositories may deploy to, from the GitHub environment of the same name. They get the image build and ECS deploy roles there, not the Terraform apply role. | `list(string)` | `[]` |
 
 ## Outputs
 

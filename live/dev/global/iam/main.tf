@@ -40,6 +40,9 @@ module "iam_baseline" {
   # the environments' required reviewers gate every change (PRD s19 "Apply").
   github_apply_environments = ["dev"]
 
+  # Preprod runs in this account; the app pipelines may build and deploy there.
+  app_deploy_environments = ["preprod"]
+
   state_bucket_arns = [
     "arn:aws:s3:::xelta-dev-global-tfstate",
     "arn:aws:s3:::xelta-dev-aps1-tfstate",

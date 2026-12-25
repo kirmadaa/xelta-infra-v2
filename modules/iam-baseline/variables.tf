@@ -68,3 +68,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "app_deploy_environments" {
+  description = "Further environments hosted in this account that the application repositories may deploy to, from the GitHub environment of the same name. They get the image build and ECS deploy roles there, not the Terraform apply role."
+  type        = list(string)
+  default     = []
+}

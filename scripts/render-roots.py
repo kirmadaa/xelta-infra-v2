@@ -109,7 +109,8 @@ ENVS["preprod"] = dict(
 )
 # "cells": every region is a self-contained cell and Kong forwards requests to the Kong of
 # the user's home region.
-GLOBAL_FLAGS = {"preprod": {"cells"}}
+# "hosts_preprod": the account whose CI roles the application pipelines use for preprod.
+GLOBAL_FLAGS = {"preprod": {"cells"}, "dev": {"hosts_preprod"}}
 # Zone of the data node: t4g Spot capacity was missing in ap-south-1a.
 DATA_SUBNET_INDEX = {"ap-south-1": 1}
 PREPROD_NETS = {

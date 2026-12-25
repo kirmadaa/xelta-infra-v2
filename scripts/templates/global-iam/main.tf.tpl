@@ -39,6 +39,11 @@ module "iam_baseline" {
   # Apply and deploy roles are assumable only from these GitHub environments, so
   # the environments' required reviewers gate every change (PRD s19 "Apply").
   github_apply_environments = @@GH_ENVIRONMENTS@@
+  # @@IF hosts_preprod
+
+  # Preprod runs in this account; the app pipelines may build and deploy there.
+  app_deploy_environments = ["preprod"]
+  # @@END
 
   state_bucket_arns = @@STATE_BUCKET_ARNS@@
 

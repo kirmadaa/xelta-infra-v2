@@ -24,6 +24,12 @@ locals {
     for pair in setproduct(var.ci_github_repos, var.github_apply_environments) :
     "repo:${pair[0]}:environment:${pair[1]}"
   ]
+  app_deploy_subjects = [
+    for pair in setproduct(var.ci_github_repos, var.app_deploy_environments) :
+    "repo:${pair[0]}:environment:${pair[1]}"
+  ]
+  # Environments whose config and env-file buckets the ECS deploy role may use.
+  ecs_deploy_envs = concat([var.env], var.app_deploy_environments)
 
   oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : "arn:${local.partition}:iam::${local.account_id}:oidc-provider/token.actions.githubusercontent.com"
 
@@ -175,6 +181,36 @@ data "aws_iam_policy_document" "trust_apply" {
   }
 }
 
+# The ECS deploy role: as trust_apply, plus the application repositories in
+# app_deploy_environments.
+data "aws_iam_policy_document" "trust_ecs_deploy" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [local.oidc_provider_arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values = concat(
+        [for e in var.github_apply_environments : "repo:${local.repo_slug}:environment:${e}"],
+        local.ci_repo_environment_subjects,
+        local.app_deploy_subjects,
+      )
+    }
+  }
+}
+
 # Build and deploy run from main only.
 data "aws_iam_policy_document" "trust_main" {
   statement {
@@ -198,7 +234,7 @@ data "aws_iam_policy_document" "trust_main" {
       values = concat([
         "repo:${local.repo_slug}:ref:refs/heads/main",
         "repo:${local.repo_slug}:environment:*",
-      ], local.ci_repo_environment_subjects)
+      ], local.ci_repo_environment_subjects, local.app_deploy_subjects)
     }
   }
 }
@@ -469,7 +505,7 @@ resource "aws_iam_role_policy" "build" {
 resource "aws_iam_role" "ecs_deploy" {
   name                 = "${local.name_prefix}-iam-ecs-deploy"
   description          = "ECS service deployments from the release pipeline"
-  assume_role_policy   = data.aws_iam_policy_document.trust_apply.json
+  assume_role_policy   = data.aws_iam_policy_document.trust_ecs_deploy.json
   max_session_duration = 3600
 
   tags = local.base_tags
@@ -508,14 +544,14 @@ data "aws_iam_policy_document" "ecs_deploy" {
     sid       = "KongAndEnvConfigObjects"
     effect    = "Allow"
     actions   = ["s3:PutObject", "s3:GetObject", "s3:ListBucket"]
-    resources = ["arn:${local.partition}:s3:::${var.org}-${var.env}-*-config*", "arn:${local.partition}:s3:::${var.org}-${var.env}-*-config*/*"]
+    resources = flatten([for e in local.ecs_deploy_envs : ["arn:${local.partition}:s3:::${var.org}-${e}-*-config*", "arn:${local.partition}:s3:::${var.org}-${e}-*-config*/*"]])
   }
 
   statement {
     sid       = "ReadEnvFiles"
     effect    = "Allow"
     actions   = ["s3:GetObject", "s3:ListBucket"]
-    resources = ["arn:${local.partition}:s3:::${var.org}-${var.env}-*-ecs-env-*", "arn:${local.partition}:s3:::${var.org}-${var.env}-*-ecs-env-*/*"]
+    resources = flatten([for e in local.ecs_deploy_envs : ["arn:${local.partition}:s3:::${var.org}-${e}-*-ecs-env-*", "arn:${local.partition}:s3:::${var.org}-${e}-*-ecs-env-*/*"]])
   }
 
   statement {
