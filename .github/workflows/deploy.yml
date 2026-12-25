@@ -50,6 +50,10 @@ on:
           - ecs
           - k3s-bootstrap
           - observability
+      reset_jump:
+        description: Preprod jump layer only. First delete what a killed jump deploy left behind (scripts/preprod.sh jump-reset)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -108,6 +112,11 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ap-south-1
+
+      # Refuses to run while a jump host group exists.
+      - name: Clear a killed jump deploy
+        if: inputs.reset_jump && inputs.action == 'apply' && matrix.root == 'live/preprod/jump'
+        run: scripts/preprod.sh jump-reset --yes
 
       - uses: hashicorp/setup-terraform@v3
         with:

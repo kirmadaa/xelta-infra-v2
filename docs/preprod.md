@@ -65,7 +65,7 @@ On the host, `xdb check` tests all six databases, and dump files are in `/data/d
 
 Each database node has a 10 GB disk shared by PostgreSQL and Redis (`data_volume_size` in `modules/data-node`). The jump host's own 30 GB `/data` volume and its public IP move to the replacement after a Spot interruption. Anyone who can log in can read all three databases, so use test data, not customer data: loading EU customers' data through Mumbai breaks the residency rule this environment is meant to test.
 
-If a `jump` deploy is cancelled or killed part-way, run `scripts/preprod.sh jump-reset` before the next one: it deletes the half-created pieces and the state lock. To remove only the host: `Destroy` with layer `jump`.
+If a `jump` deploy is cancelled or killed part-way, run `scripts/preprod.sh jump-reset` before the next one, or tick `reset_jump` on it: it deletes the half-created pieces and the state lock. To remove only the host: `Destroy` with layer `jump`.
 
 ## Test
 
