@@ -128,8 +128,8 @@ variable "tags" {
   default     = {}
 }
 
-variable "use_spot" {
-  type        = bool
-  description = "Run the node on Spot. After an interruption the group launches a replacement that takes the data volume and fixed IP back, so data survives but the node is away for a few minutes."
-  default     = false
+variable "spot_instance_types" {
+  type        = list(string)
+  description = "Run the node on Spot, on any of these types (same architecture as ami_id). Empty runs instance_type on-demand. After an interruption the group launches a replacement that takes the data volume and fixed IP back, so data survives but the node is away for a few minutes."
+  default     = []
 }

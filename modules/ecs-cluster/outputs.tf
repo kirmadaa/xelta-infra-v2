@@ -32,3 +32,8 @@ output "env_bucket_arn" {
   description = "ARN of the S3 bucket that holds ECS environment files."
   value       = aws_s3_bucket.env.arn
 }
+
+output "namespace_hosted_zone_id" {
+  description = "Route 53 zone behind the Cloud Map namespace, for associating further VPCs."
+  value       = aws_service_discovery_private_dns_namespace.this.hosted_zone
+}

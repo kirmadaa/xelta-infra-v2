@@ -1,6 +1,5 @@
 # PostgreSQL and Valkey. Runs on every instance launch: a replacement after a Spot
 # interruption finds the data directories on the volume and only starts the services.
-PRIMARY_REGION="${primary_region}"
 SECRETS="${secret_prefix}"
 MOUNT="${mount_path}"
 DB="${database}"
@@ -9,7 +8,7 @@ VKDATA="$MOUNT/valkey"
 
 dnf install -y -q "postgresql${postgres_major}-server" "postgresql${postgres_major}-contrib" 'valkey-8.0*' openssl
 
-# get-or-create: --no-overwrite makes concurrent first boots agree on one value.
+# get-or-create, so a replacement node keeps the password the services already use.
 secret() { # region name
   local v
   for _ in $(seq 1 30); do
@@ -22,7 +21,7 @@ secret() { # region name
   return 1
 }
 PG_PASSWORD=$(secret "$REGION" "$SECRETS/$REGION/postgres-password")
-VK_PASSWORD=$(secret "$PRIMARY_REGION" "$SECRETS/$PRIMARY_REGION/valkey-password")
+VK_PASSWORD=$(secret "$REGION" "$SECRETS/$REGION/valkey-password")
 
 chmod 711 "$MOUNT"
 
@@ -71,11 +70,7 @@ save 60 1000
 maxmemory 384mb
 maxmemory-policy noeviction
 requirepass $VK_PASSWORD
-primaryauth $VK_PASSWORD
 CONF
-if [ "$REGION" != "$PRIMARY_REGION" ]; then
-  echo "replicaof redis-rw.$PRIMARY_REGION.platform.internal 6379" >> /etc/valkey/valkey.conf
-fi
 mkdir -p /etc/systemd/system/valkey.service.d
 cat > /etc/systemd/system/valkey.service.d/data.conf <<UNIT
 [Unit]

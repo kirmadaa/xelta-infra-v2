@@ -102,11 +102,16 @@ ENVS["preprod"] = dict(
     strategy=SPOT_ONLY_STRATEGY, namespace_name='"ecs.preprod.{region}.platform.internal"',
     rule_app=10, rule_api=20,
     layers=[
-        ("network", "network", {"own_alb", "ephemeral"}),
+        ("network", "network", {"own_alb", "ephemeral", "cells"}),
         ("data", "data", set()),
-        ("ecs", "ecs", {"own_alb", "ephemeral", "bootstrap"}),
+        ("ecs", "ecs", {"own_alb", "ephemeral", "bootstrap", "cells"}),
     ],
 )
+# "cells": every region is a self-contained cell and Kong forwards requests to the Kong of
+# the user's home region.
+GLOBAL_FLAGS = {"preprod": {"cells"}}
+# Zone of the data node: t4g Spot capacity was missing in ap-south-1a.
+DATA_SUBNET_INDEX = {"ap-south-1": 1}
 PREPROD_NETS = {
     "ap-south-1": dict(vpc="10.50.0.0/16", pod="10.150.0.0/16", svc="10.250.0.0/16"),
     "eu-north-1": dict(vpc="10.60.0.0/16", pod="10.160.0.0/16", svc="10.251.0.0/16"),
@@ -203,6 +208,8 @@ def values(env: str, region: str, layer: str, template: str) -> dict[str, str]:
         "STATE_BUCKET": state_bucket, "STATE_REGION": state_region,
         "VPC_CIDR": vpc, "POD_CIDR": pod, "SVC_CIDR": svc,
         "REMOTE_VPC_CIDRS": hcl_list(remote),
+        "PEER_REGIONS": hcl_list([k for k in REGIONS if k != region]),
+        "DATA_SUBNET_INDEX": str(DATA_SUBNET_INDEX.get(region, 0)),
         "CREATE_PRIVATE_DNS": "true" if env == "dev" else "false",
         "IAM_ENV": e["iam_env"], "ZONE_ENV": e["zone_env"], "HOST_ENV": e["host_env"],
         "HOST_PREFIX": e["host_prefix"], "DNS_PREFIX": e["dns_prefix"],
@@ -289,7 +296,7 @@ def render_global(env, path, template, default_region, aliases, cloudflare):
     for name in ("main", "variables", "outputs"):
         p = TEMPLATES / template / f"{name}.tf.tpl"
         if p.exists() and p.read_text().strip():
-            files[f"{name}.tf"] = substitute(apply_conditionals(p.read_text(), set()), vals)
+            files[f"{name}.tf"] = substitute(apply_conditionals(p.read_text(), GLOBAL_FLAGS.get(env, set())), vals)
     return files
 
 

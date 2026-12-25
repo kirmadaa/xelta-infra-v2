@@ -235,6 +235,12 @@ resource "aws_route_table" "private_app" {
   tags = merge(local.base_tags, {
     Name = "${local.name_prefix}-rtb-private-app"
   })
+
+  # connectivity adds the peering routes with aws_route. Without this, every later
+  # apply of this layer would delete them.
+  lifecycle {
+    ignore_changes = [route]
+  }
 }
 
 resource "aws_route_table_association" "private_app" {
@@ -256,6 +262,12 @@ resource "aws_route_table" "private_k8s" {
   tags = merge(local.base_tags, {
     Name = "${local.name_prefix}-rtb-private-k8s"
   })
+
+  # connectivity adds the peering routes with aws_route. Without this, every later
+  # apply of this layer would delete them.
+  lifecycle {
+    ignore_changes = [route]
+  }
 }
 
 resource "aws_route_table_association" "private_k8s" {
@@ -277,6 +289,12 @@ resource "aws_route_table" "private_data" {
   tags = merge(local.base_tags, {
     Name = "${local.name_prefix}-rtb-private-data"
   })
+
+  # connectivity adds the peering routes with aws_route. Without this, every later
+  # apply of this layer would delete them.
+  lifecycle {
+    ignore_changes = [route]
+  }
 }
 
 resource "aws_route_table_association" "private_data" {

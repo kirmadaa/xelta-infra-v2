@@ -171,3 +171,9 @@ variable "force_destroy" {
   description = "Let terraform destroy delete the bucket with its contents. Only for throwaway environments (preprod)."
   default     = false
 }
+
+variable "trusted_peer_cidrs" {
+  type        = list(string)
+  description = "Further ranges trusted to set X-Forwarded-For: the other regions' VPCs, when their Kong forwards requests here."
+  default     = []
+}

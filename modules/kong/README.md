@@ -46,6 +46,7 @@ module "kong" {
 | `env_bucket_arn` | ARN of the regional ECS env-file bucket. With env_file_object_keys, Kong loads its environment from services/kong/<key> in this bucket. | `string` | `null` |
 | `env_file_object_keys` | Object keys, relative to services/kong/ in the env bucket, loaded as environmentFiles. | `list(string)` | `[]` |
 | `force_destroy` | Let terraform destroy delete the bucket with its contents. Only for throwaway environments (preprod). | `bool` | `false` |
+| `trusted_peer_cidrs` | Further ranges trusted to set X-Forwarded-For: the other regions' VPCs, when their Kong forwards requests here. | `list(string)` | `[]` |
 
 ## Outputs
 

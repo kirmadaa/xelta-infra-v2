@@ -223,7 +223,7 @@ module "service" {
       { name = "KONG_PROXY_ACCESS_LOG", value = "/dev/stdout json_combined" },
       { name = "KONG_ADMIN_ACCESS_LOG", value = "off" },
       { name = "KONG_PROXY_ERROR_LOG", value = "/dev/stderr" },
-      { name = "KONG_TRUSTED_IPS", value = var.vpc_cidr },
+      { name = "KONG_TRUSTED_IPS", value = join(",", concat([var.vpc_cidr], var.trusted_peer_cidrs)) },
       { name = "KONG_REAL_IP_HEADER", value = "X-Forwarded-For" },
       { name = "KONG_REAL_IP_RECURSIVE", value = "on" },
       { name = "KONG_NGINX_WORKER_PROCESSES", value = "1" },

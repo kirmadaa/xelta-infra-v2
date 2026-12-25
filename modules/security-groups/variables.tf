@@ -95,3 +95,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "kong_peer_cidrs" {
+  description = "CIDRs of the other regions' VPCs whose Kong may call this region's Kong proxy port (regional cells forwarding a request to a user's home region)."
+  type        = list(string)
+  default     = []
+}

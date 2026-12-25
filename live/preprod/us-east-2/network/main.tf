@@ -73,6 +73,7 @@ module "security_groups" {
   vpc_cidr         = module.network.vpc_cidr_block
   remote_vpc_cidrs = local.remote_vpc_cidrs
   k3s_pod_cidr     = local.k3s_pod_cidr
+  kong_peer_cidrs  = local.remote_vpc_cidrs
 
   tags = local.tags
 }

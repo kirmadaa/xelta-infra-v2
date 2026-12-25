@@ -239,6 +239,18 @@ resource "aws_vpc_security_group_ingress_rule" "kong_proxy_from_vpc" {
   cidr_ipv4         = var.vpc_cidr
 }
 
+# Cell network: Kong forwards a request to the Kong of the user's home region.
+resource "aws_vpc_security_group_ingress_rule" "kong_proxy_from_peers" {
+  for_each = toset(var.kong_peer_cidrs)
+
+  security_group_id = aws_security_group.kong.id
+  description       = "Proxy port from the other regions (${each.value})"
+  ip_protocol       = "tcp"
+  from_port         = var.kong_proxy_port
+  to_port           = var.kong_proxy_port
+  cidr_ipv4         = each.value
+}
+
 # ---------------------------------------------------------------------------
 # ecs-backend: app port from Kong only
 # ---------------------------------------------------------------------------

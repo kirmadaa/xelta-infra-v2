@@ -22,11 +22,6 @@ variable "region_short" {
   description = "Short region identifier used in resource names (e.g. use2)."
 }
 
-variable "valkey_primary_region" {
-  type        = string
-  description = "Region whose node is the Valkey primary. Nodes in other regions replicate from it, and redis-rw resolves to it everywhere."
-}
-
 variable "vpc_id" {
   type        = string
   description = "VPC of the node."
@@ -35,11 +30,6 @@ variable "vpc_id" {
 variable "vpc_cidr" {
   type        = string
   description = "CIDR of the node's VPC; the only range PostgreSQL accepts logins from."
-}
-
-variable "remote_vpc_cidrs" {
-  type        = list(string)
-  description = "CIDRs of the peered VPCs. The Valkey primary accepts 6379 from them (writes and replication)."
 }
 
 variable "subnet_id" {
@@ -57,10 +47,10 @@ variable "ami_id" {
   description = "Amazon Linux 2023 arm64 AMI ID."
 }
 
-variable "instance_type" {
-  type        = string
-  description = "arm64 instance type. t4g.small (2 GiB) fits both services at test load."
-  default     = "t4g.small"
+variable "instance_types" {
+  type        = list(string)
+  description = "arm64 Spot instance types the node may run on, 2 GiB or more. Several, because one type is often out of Spot capacity in a zone."
+  default     = ["t4g.small", "t4g.medium", "c6g.medium", "m6g.medium"]
 }
 
 variable "data_volume_size" {

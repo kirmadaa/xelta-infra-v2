@@ -188,3 +188,34 @@ resource "aws_ssm_parameter" "zone_id_use2" {
   description = "Private hosted zone ID for us-east-2.platform.internal"
   tags        = local.tags
 }
+
+# Each region learns the other regions' VPCs, to share its service names with them.
+resource "aws_ssm_parameter" "peer_vpc_ids_aps1" {
+  provider = aws.aps1
+
+  name        = "/platform/tf/preprod/ap-south-1/connectivity/peer_vpc_ids"
+  type        = "String"
+  value       = jsonencode({ for k, r in local.regions : r => local.net[k]["network/vpc_id"] if k != "aps1" })
+  description = "VPC IDs of the peered regions, by region"
+  tags        = local.tags
+}
+
+resource "aws_ssm_parameter" "peer_vpc_ids_eun1" {
+  provider = aws.eun1
+
+  name        = "/platform/tf/preprod/eu-north-1/connectivity/peer_vpc_ids"
+  type        = "String"
+  value       = jsonencode({ for k, r in local.regions : r => local.net[k]["network/vpc_id"] if k != "eun1" })
+  description = "VPC IDs of the peered regions, by region"
+  tags        = local.tags
+}
+
+resource "aws_ssm_parameter" "peer_vpc_ids_use2" {
+  provider = aws.use2
+
+  name        = "/platform/tf/preprod/us-east-2/connectivity/peer_vpc_ids"
+  type        = "String"
+  value       = jsonencode({ for k, r in local.regions : r => local.net[k]["network/vpc_id"] if k != "use2" })
+  description = "VPC IDs of the peered regions, by region"
+  tags        = local.tags
+}

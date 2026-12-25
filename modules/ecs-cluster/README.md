@@ -40,6 +40,7 @@ module "ecs_cluster" {
 | `namespace_name` | Cloud Map private DNS namespace name. |
 | `env_bucket_name` | Name of the S3 bucket that holds ECS environment files. |
 | `env_bucket_arn` | ARN of the S3 bucket that holds ECS environment files. |
+| `namespace_hosted_zone_id` | Route 53 zone behind the Cloud Map namespace, for associating further VPCs. |
 
 ## Standards
 

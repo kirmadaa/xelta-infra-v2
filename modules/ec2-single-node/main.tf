@@ -171,13 +171,6 @@ resource "aws_launch_template" "this" {
   instance_type = var.instance_type
   ebs_optimized = true
 
-  dynamic "instance_market_options" {
-    for_each = var.use_spot ? [1] : []
-    content {
-      market_type = "spot"
-    }
-  }
-
   iam_instance_profile {
     arn = aws_iam_instance_profile.this.arn
   }
@@ -263,9 +256,39 @@ resource "aws_autoscaling_group" "this" {
     max_healthy_percentage = 100
   }
 
-  launch_template {
-    id      = aws_launch_template.this.id
-    version = aws_launch_template.this.latest_version
+  dynamic "launch_template" {
+    for_each = length(var.spot_instance_types) == 0 ? [1] : []
+    content {
+      id      = aws_launch_template.this.id
+      version = aws_launch_template.this.latest_version
+    }
+  }
+
+  # The data volume pins the node to one AZ, where a single Spot type is often out
+  # of capacity; the group takes whichever listed type is available.
+  dynamic "mixed_instances_policy" {
+    for_each = length(var.spot_instance_types) > 0 ? [1] : []
+    content {
+      instances_distribution {
+        on_demand_base_capacity                  = 0
+        on_demand_percentage_above_base_capacity = 0
+        spot_allocation_strategy                 = "price-capacity-optimized"
+      }
+
+      launch_template {
+        launch_template_specification {
+          launch_template_id = aws_launch_template.this.id
+          version            = aws_launch_template.this.latest_version
+        }
+
+        dynamic "override" {
+          for_each = var.spot_instance_types
+          content {
+            instance_type = override.value
+          }
+        }
+      }
+    }
   }
 
   # The boot script uses the instance role immediately: the role's policies must

@@ -5,3 +5,9 @@ variable "postgres_major" {
   type        = number
   default     = 17
 }
+
+variable "subnet_index" {
+  description = "Which private data subnet (AZ) holds the node. Change it when the zone has no Spot capacity. Moving an existing node to another AZ starts with empty databases."
+  type        = number
+  default     = @@DATA_SUBNET_INDEX@@
+}

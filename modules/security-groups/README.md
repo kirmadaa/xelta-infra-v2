@@ -33,6 +33,7 @@ module "security_groups" {
 | `remote_vpc_cidrs` | List of CIDRs for the other two Xelta VPCs (cross-region peering). Used for database replication and k3s API-server cross-region access. | `list(string)` | **required** |
 | `k3s_pod_cidr` | CIDR block reserved for k3s pod networking. Required so pods can reach cluster-internal endpoints directly. | `string` | **required** |
 | `tags` | Additional tags merged onto every resource created by this module. | `map(string)` | `{}` |
+| `kong_peer_cidrs` | CIDRs of the other regions' VPCs whose Kong may call this region's Kong proxy port (regional cells forwarding a request to a user's home region). | `list(string)` | `[]` |
 
 ## Outputs
 

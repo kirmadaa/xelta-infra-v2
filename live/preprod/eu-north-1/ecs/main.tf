@@ -146,6 +146,20 @@ module "ecs_cluster" {
   tags = local.tags
 }
 
+# Cell network: the other regions resolve kong.<namespace> of this region, so their
+# Kong can forward requests here. The security group admits the proxy port only.
+data "aws_ssm_parameter" "peer_vpc_ids" {
+  name = "${local.ssm}/connectivity/peer_vpc_ids"
+}
+
+resource "aws_route53_zone_association" "namespace_peers" {
+  for_each = toset(["ap-south-1", "us-east-2"])
+
+  zone_id    = module.ecs_cluster.namespace_hosted_zone_id
+  vpc_id     = jsondecode(nonsensitive(data.aws_ssm_parameter.peer_vpc_ids.value))[each.value]
+  vpc_region = each.value
+}
+
 # ---------------------------------------------------------------------------
 # Public ALB
 # ---------------------------------------------------------------------------
@@ -397,6 +411,7 @@ module "kong" {
   private_namespace_id = module.ecs_cluster.namespace_id
   vpc_cidr             = local.vpc_cidr
   traefik_host         = local.k3s_host
+  trusted_peer_cidrs   = ["10.50.0.0/16", "10.70.0.0/16"]
 
   kms_key_arn              = local.kms_data_arn
   logs_kms_key_arn         = local.kms_logs_arn
