@@ -19,18 +19,21 @@ module "data_jump_host" {
 | --- | --- | --- | --- |
 | `org` | Organisation slug. | `string` | **required** |
 | `env` | Environment name. | `string` | **required** |
+| `region` | AWS region of the host. | `string` | **required** |
 | `region_short` | Short region code used in names. | `string` | **required** |
 | `vpc_id` | VPC that holds the jump host. | `string` | **required** |
 | `vpc_cidr` | CIDR of that VPC (a /16). The last /28 becomes the jump host subnet. | `string` | **required** |
 | `peer_vpcs` | Peered VPCs the host must reach, by any key. The peering connections must exist, requested by vpc_id. | `map(object({ vpc_id = string, cidr = string }))` | **required** |
 | `database_regions` | Regions whose database passwords the host may read. | `list(string)` | **required** |
 | `secret_prefix` | Parameter Store prefix of the passwords (<prefix>/<region>/postgres-password and valkey-password). | `string` | **required** |
+| `ami_id` | Amazon Linux 2023 arm64 AMI. | `string` | **required** |
+| `kms_key_arn` | Key for the host's volumes. | `string` | **required** |
 | `permissions_boundary_arn` | Permission boundary for the instance role. | `string` | **required** |
-| `ssh_public_key` | OpenSSH public key for ec2-user (GitHub variable JUMP_SSH_PUBLIC_KEY). Empty: Session Manager only. Changing it replaces the host; its files are lost, its addresses are kept. | `string` | `""` |
+| `ssh_public_key` | OpenSSH public key for ec2-user (GitHub variable JUMP_SSH_PUBLIC_KEY). Empty: Session Manager only. A new key takes effect when the instance is replaced. | `string` | `""` |
 | `ssh_allowed_cidrs` | Comma-separated public addresses or CIDRs that may use SSH (GitHub variable JUMP_ALLOWED_CIDRS), for example 203.0.113.7. | `string` | `""` |
-| `instance_type` | arm64 Spot instance type. Change it, or az_index, when Spot capacity is missing. | `string` | `"t4g.small"` |
+| `instance_types` | arm64 Spot instance types the host may run on. Several, because one type is often out of Spot capacity in a zone. | `list(string)` | `["t4g.small", "t4g.medium", "c6g.medium", "m6g.medium", "c7g` |
 | `az_index` | Which ap-south-1 zone holds the host. ap-south-1a (0) had no t4g.small Spot capacity. | `number` | `1` |
-| `disk_gb` | Root disk, which also holds the dump files. | `number` | `30` |
+| `disk_gb` | Size in GiB of the volume for dump files, mounted at /data. | `number` | `30` |
 | `tags` | Extra tags. | `map(string)` | `{}` |
 
 ## Outputs
@@ -38,8 +41,8 @@ module "data_jump_host" {
 | Name | Description |
 | --- | --- |
 | `public_ip` | Public address of the host. |
-| `private_ip` | Fixed private address, which the databases admit. |
-| `instance_id` | Instance ID, for Session Manager. |
+| `subnet_cidr` | Subnet that holds only this host, which the databases admit. |
+| `asg_name` | Auto Scaling group that holds the host. |
 
 ## Standards
 

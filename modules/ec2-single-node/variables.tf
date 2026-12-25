@@ -133,3 +133,9 @@ variable "spot_instance_types" {
   description = "Run the node on Spot, on any of these types (same architecture as ami_id). Empty runs instance_type on-demand. After an interruption the group launches a replacement that takes the data volume and fixed IP back, so data survives but the node is away for a few minutes."
   default     = []
 }
+
+variable "associate_public_ip_address" {
+  type        = bool
+  description = "Give the node a public address at launch. Only for a node in a public subnet, which needs one to reach the AWS APIs."
+  default     = false
+}

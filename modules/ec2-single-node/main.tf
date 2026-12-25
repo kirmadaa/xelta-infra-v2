@@ -166,6 +166,7 @@ resource "aws_iam_instance_profile" "this" {
 # ---------------------------------------------------------------------------
 
 resource "aws_launch_template" "this" {
+  # checkov:skip=CKV_AWS_88:Off by default; only the throwaway data-jump-host turns it on.
   name_prefix   = "${local.name}-"
   image_id      = var.ami_id
   instance_type = var.instance_type
@@ -177,7 +178,7 @@ resource "aws_launch_template" "this" {
 
   network_interfaces {
     device_index                = 0
-    associate_public_ip_address = false
+    associate_public_ip_address = var.associate_public_ip_address
     delete_on_termination       = true
     security_groups             = var.security_group_ids
     subnet_id                   = var.subnet_id

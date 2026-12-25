@@ -8,6 +8,11 @@ variable "env" {
   type        = string
 }
 
+variable "region" {
+  description = "AWS region of the host."
+  type        = string
+}
+
 variable "region_short" {
   description = "Short region code used in names."
   type        = string
@@ -38,13 +43,23 @@ variable "secret_prefix" {
   type        = string
 }
 
+variable "ami_id" {
+  description = "Amazon Linux 2023 arm64 AMI."
+  type        = string
+}
+
+variable "kms_key_arn" {
+  description = "Key for the host's volumes."
+  type        = string
+}
+
 variable "permissions_boundary_arn" {
   description = "Permission boundary for the instance role."
   type        = string
 }
 
 variable "ssh_public_key" {
-  description = "OpenSSH public key for ec2-user (GitHub variable JUMP_SSH_PUBLIC_KEY). Empty: Session Manager only. Changing it replaces the host; its files are lost, its addresses are kept."
+  description = "OpenSSH public key for ec2-user (GitHub variable JUMP_SSH_PUBLIC_KEY). Empty: Session Manager only. A new key takes effect when the instance is replaced."
   type        = string
   default     = ""
 
@@ -68,10 +83,10 @@ variable "ssh_allowed_cidrs" {
   }
 }
 
-variable "instance_type" {
-  description = "arm64 Spot instance type. Change it, or az_index, when Spot capacity is missing."
-  type        = string
-  default     = "t4g.small"
+variable "instance_types" {
+  description = "arm64 Spot instance types the host may run on. Several, because one type is often out of Spot capacity in a zone."
+  type        = list(string)
+  default     = ["t4g.small", "t4g.medium", "c6g.medium", "m6g.medium", "c7g.medium", "m7g.medium"]
 }
 
 variable "az_index" {
@@ -81,7 +96,7 @@ variable "az_index" {
 }
 
 variable "disk_gb" {
-  description = "Root disk, which also holds the dump files."
+  description = "Size in GiB of the volume for dump files, mounted at /data."
   type        = number
   default     = 30
 }

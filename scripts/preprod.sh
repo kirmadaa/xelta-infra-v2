@@ -6,6 +6,11 @@
 #                      them and restart the services
 #   preprod.sh smoke   check that databases and Redis are separate, that every Kong
 #                      reaches the other two and (optionally) Kong auth
+#   preprod.sh jump    open a shell on the jump host
+#   preprod.sh load <in|eu|us> <file>
+#                      copy a dump to the jump host and load it into that region
+#   preprod.sh jump-reset
+#                      delete what an interrupted jump deploy left behind, with its lock
 #   preprod.sh clean   after the destroy workflow: delete the generated passwords
 set -euo pipefail
 
@@ -129,6 +134,107 @@ echo \"anonymous=\$($q \"\$U\")\"
   return "$fail"
 }
 
+# ---- jump host (always in ap-south-1) ----------------------------------------------
+# Through Session Manager with a one-minute key, so no SSH key or open port is needed.
+JR=ap-south-1
+
+jump_id() {
+  local id
+  id=$(aws ec2 describe-instances --region "$JR" --filters Name=tag:NodeGroup,Values=xelta-preprod-aps1-jump \
+    Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)
+  [ "$id" != None ] || { echo "the jump host is not running" >&2; return 1; }
+  echo "$id"
+}
+
+do_load() { # in|eu|us file
+  local id name
+  case "${1:-}" in in | eu | us) ;; *) echo "usage: preprod.sh load <in|eu|us> <file>" >&2; exit 2 ;; esac
+  [ -r "${2:-}" ] || { echo "cannot read '${2:-}'" >&2; exit 1; }
+  name=$(basename "$2")
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "rename the file: letters, digits, dot, dash and underscore only" >&2; exit 1; }
+  id=$(jump_id)
+  KEYDIR=$(mktemp -d); trap 'rm -r "${KEYDIR:?}"' EXIT
+  ssh-keygen -q -t ed25519 -N '' -f "$KEYDIR/key"
+  local opts=(-i "$KEYDIR/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$KEYDIR/known"
+    -o "ProxyCommand=aws ssm start-session --region $JR --target $id --document-name AWS-StartSSHSession --parameters portNumber=22")
+  send_key() {
+    aws ec2-instance-connect send-ssh-public-key --region "$JR" --instance-id "$id" --instance-os-user ec2-user \
+      --ssh-public-key "file://$KEYDIR/key.pub" >/dev/null
+  }
+  send_key; scp "${opts[@]}" "$2" "ec2-user@$id:/data/dumps/$name"
+  send_key; ssh "${opts[@]}" "ec2-user@$id" "xdb restore $1 /data/dumps/$name"
+}
+
+# Finds everything by the names the jump layer gives it. The databases are not touched.
+do_jump_reset() {
+  local n=xelta-preprod-aps1-jump pair region short x y
+  ids() { tr '\t' '\n' | grep -v '^None$' || true; }
+  if [ "${1:-}" != --yes ]; then
+    read -r -p "Delete the jump host and its leftovers? No deploy may be running. Type jump: " x
+    [ "$x" = jump ] || { echo "nothing deleted"; exit 1; }
+  fi
+  x=$(aws autoscaling describe-auto-scaling-groups --region "$JR" --auto-scaling-group-names "$n" --query 'AutoScalingGroups[].AutoScalingGroupName' --output text | ids)
+  [ -z "$x" ] || { echo "a jump host group exists: use the Destroy workflow with layer jump" >&2; exit 1; }
+  for x in $(aws ec2 describe-instances --region "$JR" --filters "Name=tag:Name,Values=$n" Name=instance-state-name,Values=pending,running,stopping,stopped \
+    --query 'Reservations[].Instances[].InstanceId' --output text | ids); do
+    y=$(aws ec2 describe-instances --region "$JR" --instance-ids "$x" --query 'Reservations[0].Instances[0].SpotInstanceRequestId' --output text | ids)
+    [ -z "$y" ] || aws ec2 cancel-spot-instance-requests --region "$JR" --spot-instance-request-ids "$y" >/dev/null
+    aws ec2 terminate-instances --region "$JR" --instance-ids "$x" >/dev/null
+    aws ec2 wait instance-terminated --region "$JR" --instance-ids "$x"; echo "deleted instance $x"
+  done
+  for pair in "${REGIONS[@]}"; do
+    region="${pair%%:*}" short="${pair##*:}"
+    for x in $(aws ssm list-associations --region "$region" --association-filter-list key=AssociationName,value=xelta-preprod-jump-allow-postgres \
+      --query 'Associations[].AssociationId' --output text | ids); do
+      aws ssm delete-association --region "$region" --association-id "$x"; echo "deleted $region association"
+    done
+    for y in $(aws ec2 describe-security-groups --region "$region" --filters "Name=tag:Name,Values=xelta-preprod-$short-sg-data" --query 'SecurityGroups[].GroupId' --output text | ids); do
+      for x in $(aws ec2 describe-security-group-rules --region "$region" --filters "Name=group-id,Values=$y" \
+        --query "SecurityGroupRules[?!IsEgress && ends_with(Description || '', 'from the jump host')].SecurityGroupRuleId" --output text | ids); do
+        aws ec2 revoke-security-group-ingress --region "$region" --group-id "$y" --security-group-rule-ids "$x" >/dev/null; echo "deleted $region firewall rule $x"
+      done
+    done
+  done
+  for x in $(aws ec2 describe-addresses --region "$JR" --filters "Name=tag:Name,Values=$n-eip" --query 'Addresses[].AllocationId' --output text | ids); do
+    for y in $(aws ec2 describe-addresses --region "$JR" --allocation-ids "$x" --query 'Addresses[].AssociationId' --output text | ids); do
+      aws ec2 disassociate-address --region "$JR" --association-id "$y"
+    done
+    aws ec2 release-address --region "$JR" --allocation-id "$x"; echo "released public IP $x"
+  done
+  for x in $(aws ec2 describe-network-interfaces --region "$JR" --filters "Name=tag:Name,Values=$n-eni" --query 'NetworkInterfaces[].NetworkInterfaceId' --output text | ids); do
+    aws ec2 delete-network-interface --region "$JR" --network-interface-id "$x"; echo "deleted interface $x"
+  done
+  for x in $(aws ec2 describe-security-groups --region "$JR" --filters "Name=tag:Name,Values=$n-sg" --query 'SecurityGroups[].GroupId' --output text | ids); do
+    aws ec2 delete-security-group --region "$JR" --group-id "$x" >/dev/null; echo "deleted security group $x"
+  done
+  for x in $(aws ec2 describe-route-tables --region "$JR" --filters "Name=tag:Name,Values=$n-rtb" \
+    --query 'RouteTables[].Associations[].RouteTableAssociationId' --output text | ids); do
+    aws ec2 disassociate-route-table --region "$JR" --association-id "$x"
+  done
+  for x in $(aws ec2 describe-subnets --region "$JR" --filters "Name=tag:Name,Values=$n-subnet" --query 'Subnets[].SubnetId' --output text | ids); do
+    aws ec2 delete-subnet --region "$JR" --subnet-id "$x"; echo "deleted subnet $x"
+  done
+  for x in $(aws ec2 describe-route-tables --region "$JR" --filters "Name=tag:Name,Values=$n-rtb" --query 'RouteTables[].RouteTableId' --output text | ids); do
+    aws ec2 delete-route-table --region "$JR" --route-table-id "$x"; echo "deleted route table $x"
+  done
+  export AWS_DEFAULT_REGION="$JR" # for the IAM calls
+  x=$(aws iam list-instance-profiles --query "InstanceProfiles[?InstanceProfileName=='$n-instance'].InstanceProfileName" --output text | ids)
+  if [ -n "$x" ]; then
+    for y in $(aws iam get-instance-profile --instance-profile-name "$n-instance" --query 'InstanceProfile.Roles[].RoleName' --output text | ids); do
+      aws iam remove-role-from-instance-profile --instance-profile-name "$n-instance" --role-name "$y"
+    done
+    aws iam delete-instance-profile --instance-profile-name "$n-instance"; echo "deleted instance profile"
+  fi
+  x=$(aws iam list-roles --query "Roles[?RoleName=='$n-instance'].RoleName" --output text | ids)
+  if [ -n "$x" ]; then
+    for x in $(aws iam list-role-policies --role-name "$n-instance" --query PolicyNames --output text | ids); do aws iam delete-role-policy --role-name "$n-instance" --policy-name "$x"; done
+    for x in $(aws iam list-attached-role-policies --role-name "$n-instance" --query 'AttachedPolicies[].PolicyArn' --output text | ids); do aws iam detach-role-policy --role-name "$n-instance" --policy-arn "$x"; done
+    aws iam delete-role --role-name "$n-instance"; echo "deleted role"
+  fi
+  aws s3 rm --region us-east-2 s3://xelta-dev-global-tfstate/preprod/jump/terraform.tfstate.tflock
+  echo "clean: run Deploy with layer jump"
+}
+
 do_clean() {
   local pair region
   for pair in "${REGIONS[@]}"; do
@@ -141,6 +247,9 @@ do_clean() {
 case "$CMD" in
   env) do_env ;;
   smoke) do_smoke ;;
+  jump) exec aws ssm start-session --region "$JR" --target "$(jump_id)" ;;
+  load) do_load "${2:-}" "${3:-}" ;;
+  jump-reset) do_jump_reset "${2:-}" ;;
   clean) do_clean ;;
-  *) sed -n '2,10p' "$0"; exit 2 ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
 esac

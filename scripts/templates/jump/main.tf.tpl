@@ -33,11 +33,20 @@ locals {
   }
 }
 
+data "aws_ssm_parameter" "ami" {
+  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
+}
+
+data "aws_ssm_parameter" "kms" {
+  name = "/platform/tf/@@ENV@@/ap-south-1/kms/data"
+}
+
 module "jump_host" {
   source = "../../../modules/data-jump-host"
 
   org          = local.org
   env          = local.env
+  region       = "ap-south-1"
   region_short = "aps1"
 
   vpc_id           = local.net.aps1.vpc_id
@@ -46,11 +55,13 @@ module "jump_host" {
   database_regions = values(local.regions)
   secret_prefix    = local.secrets
 
+  ami_id                   = nonsensitive(data.aws_ssm_parameter.ami.value)
+  kms_key_arn              = nonsensitive(data.aws_ssm_parameter.kms.value)
   permissions_boundary_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/${local.org}-@@IAM_ENV@@-global-permission-boundary"
 
   ssh_public_key    = var.ssh_public_key
   ssh_allowed_cidrs = var.ssh_allowed_cidrs
-  instance_type     = var.instance_type
+  instance_types    = var.instance_types
   az_index          = var.az_index
   disk_gb           = var.disk_gb
 
@@ -68,7 +79,7 @@ locals {
     for _ in $(seq 1 60); do [ -f /var/lib/xelta-data-ready ] && break; sleep 5; done
     [ -f /var/lib/xelta-data-ready ]
     hba=/var/lib/xelta-data/pgsql/pg_hba.conf
-    line="hostssl ${local.org} ${local.org} ${module.jump_host.private_ip}/32 scram-sha-256"
+    line="hostssl ${local.org} ${local.org} ${module.jump_host.subnet_cidr} scram-sha-256"
     grep -qxF "$line" "$hba" || { echo "$line" >> "$hba"; systemctl reload postgresql; }
   SH
 }

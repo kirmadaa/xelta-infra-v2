@@ -9,8 +9,9 @@ locals {
 
   # A small subnet of its own at the top of the VPC range, clear of the network layer's
   # tiers, so that the peering routes are not added to the load balancers' route table.
+  # Only this host lives in it, so the databases admit the whole subnet.
   subnet_cidr = cidrsubnet(var.vpc_cidr, 12, 4095)
-  private_ip  = cidrhost(local.subnet_cidr, 10)
+  fixed_ip    = cidrhost(local.subnet_cidr, 10)
 
   ssh_cidrs = toset([
     for c in compact([for c in split(",", var.ssh_allowed_cidrs) : trimspace(c)]) :
@@ -45,10 +46,6 @@ data "aws_vpc_peering_connection" "peer" {
 
 data "aws_availability_zones" "this" {
   state = "available"
-}
-
-data "aws_ssm_parameter" "ami" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
 }
 
 # ---------------------------------------------------------------------------
@@ -114,39 +111,27 @@ resource "aws_vpc_security_group_egress_rule" "all" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# Both addresses belong to the interface, so they survive a replaced instance.
-resource "aws_network_interface" "jump" {
-  subnet_id       = aws_subnet.jump.id
-  private_ips     = [local.private_ip]
-  security_groups = [aws_security_group.jump.id]
-
-  tags = merge(local.base_tags, { Name = "${local.name}-eni" })
+# Keeps AWS from handing the fixed address to the instance as its automatic one.
+resource "aws_ec2_subnet_cidr_reservation" "fixed_ip" {
+  subnet_id        = aws_subnet.jump.id
+  cidr_block       = "${local.fixed_ip}/32"
+  reservation_type = "explicit"
 }
 
+# The boot script moves this address to the running instance.
 resource "aws_eip" "jump" {
-  domain            = "vpc"
-  network_interface = aws_network_interface.jump.id
+  # checkov:skip=CKV2_AWS_19:The boot script attaches it to the running Spot instance.
+  domain = "vpc"
 
   tags = merge(local.base_tags, { Name = "${local.name}-eip" })
 }
 
 # ---------------------------------------------------------------------------
-# Instance
+# Instance: a Spot group of one, on whichever listed type has capacity. The dump
+# files are on a volume that moves to the replacement after an interruption.
 # ---------------------------------------------------------------------------
 
-data "aws_iam_policy_document" "trust" {
-  statement {
-    effect  = "Allow"
-    actions = ["sts:AssumeRole"]
-
-    principals {
-      type        = "Service"
-      identifiers = ["ec2.amazonaws.com"]
-    }
-  }
-}
-
-data "aws_iam_policy_document" "passwords" {
+data "aws_iam_policy_document" "jump" {
   statement {
     sid     = "ReadDatabasePasswords"
     effect  = "Allow"
@@ -156,91 +141,52 @@ data "aws_iam_policy_document" "passwords" {
       "arn:aws:ssm:${r}:${data.aws_caller_identity.current.account_id}:parameter${var.secret_prefix}/${r}/*"
     ]
   }
-}
 
-resource "aws_iam_role" "jump" {
-  name                 = "${local.name}-instance"
-  assume_role_policy   = data.aws_iam_policy_document.trust.json
-  permissions_boundary = var.permissions_boundary_arn
-
-  tags = local.base_tags
-}
-
-resource "aws_iam_role_policy_attachment" "ssm" {
-  role       = aws_iam_role.jump.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-}
-
-resource "aws_iam_role_policy" "passwords" {
-  name   = "read-database-passwords"
-  role   = aws_iam_role.jump.id
-  policy = data.aws_iam_policy_document.passwords.json
-}
-
-resource "aws_iam_instance_profile" "jump" {
-  name = "${local.name}-instance"
-  role = aws_iam_role.jump.name
-
-  tags = local.base_tags
-}
-
-resource "aws_instance" "jump" {
-  ami                  = nonsensitive(data.aws_ssm_parameter.ami.value)
-  instance_type        = var.instance_type
-  iam_instance_profile = aws_iam_instance_profile.jump.name
-  monitoring           = true
-  ebs_optimized        = true
-
-  # An interruption stops the host and AWS starts it again later, files included.
-  instance_market_options {
-    market_type = "spot"
-    spot_options {
-      spot_instance_type             = "persistent"
-      instance_interruption_behavior = "stop"
-    }
+  statement {
+    sid     = "ClaimPublicIp"
+    effect  = "Allow"
+    actions = ["ec2:AssociateAddress"]
+    resources = [
+      aws_eip.jump.arn,
+      "arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:instance/*",
+      "arn:aws:ec2:${var.region}:${data.aws_caller_identity.current.account_id}:network-interface/*",
+    ]
   }
+}
 
-  network_interface {
-    network_interface_id = aws_network_interface.jump.id
-    device_index         = 0
-  }
+module "node" {
+  source = "../ec2-single-node"
 
-  metadata_options {
-    http_endpoint               = "enabled"
-    http_tokens                 = "required"
-    http_put_response_hop_limit = 1
-  }
+  org          = var.org
+  env          = var.env
+  region       = var.region
+  region_short = var.region_short
+  component    = "jump"
 
-  root_block_device {
-    volume_type = "gp3"
-    volume_size = var.disk_gb
-    encrypted   = true
-  }
+  ami_id                      = var.ami_id
+  instance_type               = var.instance_types[0]
+  spot_instance_types         = var.instance_types
+  subnet_id                   = aws_ec2_subnet_cidr_reservation.fixed_ip.subnet_id
+  fixed_private_ip            = local.fixed_ip
+  associate_public_ip_address = true
+  security_group_ids          = [aws_security_group.jump.id]
+
+  root_volume_size = 10
+  data_volume_size = var.disk_gb
+  data_mount_path  = "/data"
+
+  kms_key_arn              = var.kms_key_arn
+  permissions_boundary_arn = var.permissions_boundary_arn
+  attach_additional_policy = true
+  additional_policy_json   = data.aws_iam_policy_document.jump.json
 
   user_data = templatefile("${path.module}/templates/jump.sh.tpl", {
     ssh_public_key = var.ssh_public_key
     secrets        = var.secret_prefix
+    allocation_id  = aws_eip.jump.allocation_id
+    # The host needs the internet at boot.
+    route = aws_route.internet.id
   })
-  user_data_replace_on_change = true
 
-  tags        = merge(local.base_tags, { Name = local.name })
-  volume_tags = merge(local.base_tags, { Name = local.name })
-
-  depends_on = [
-    aws_eip.jump,
-    aws_route_table_association.jump,
-    aws_route.internet,
-    aws_vpc_security_group_egress_rule.all,
-    aws_iam_role_policy_attachment.ssm,
-  ]
-
-  lifecycle {
-    # A newer AMI must not replace the host and its files.
-    ignore_changes = [ami]
-
-    precondition {
-      condition     = (var.ssh_public_key == "") == (length(local.ssh_cidrs) == 0)
-      error_message = "Set both JUMP_SSH_PUBLIC_KEY and JUMP_ALLOWED_CIDRS, or neither (Session Manager only)."
-    }
-  }
+  tags = var.tags
 }

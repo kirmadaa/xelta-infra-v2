@@ -3,12 +3,12 @@ output "public_ip" {
   value       = aws_eip.jump.public_ip
 }
 
-output "private_ip" {
-  description = "Fixed private address, which the databases admit."
-  value       = local.private_ip
+output "subnet_cidr" {
+  description = "Subnet that holds only this host, which the databases admit."
+  value       = local.subnet_cidr
 }
 
-output "instance_id" {
-  description = "Instance ID, for Session Manager."
-  value       = aws_instance.jump.id
+output "asg_name" {
+  description = "Auto Scaling group that holds the host."
+  value       = module.node.asg_name
 }

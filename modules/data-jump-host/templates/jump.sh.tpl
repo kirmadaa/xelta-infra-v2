@@ -1,6 +1,14 @@
-#!/bin/bash
-# Jump host: database clients, the operator's SSH key and the xdb helper.
-set -euo pipefail
+# Jump host: public address, database clients, the operator's SSH key and the xdb helper.
+# Runs after the ec2-single-node prelude. Route: ${route}
+for i in $(seq 1 12); do
+  aws ec2 associate-address --region "$REGION" --allocation-id "${allocation_id}" \
+    --instance-id "$INSTANCE_ID" --allow-reassociation && break
+  [ "$i" -lt 12 ] || exit 1
+  sleep 5
+done
+
+chmod 755 /data
+install -d -o ec2-user -g ec2-user -m 750 /data/dumps
 
 %{ if ssh_public_key != "" ~}
 install -d -o ec2-user -g ec2-user -m 700 /home/ec2-user/.ssh

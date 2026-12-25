@@ -306,7 +306,7 @@ data "aws_security_group" "data_{a}" {{
   ip_protocol       = "tcp"
   from_port         = each.value
   to_port           = each.value
-  cidr_ipv4         = "${{module.jump_host.private_ip}}/32"
+  cidr_ipv4         = module.jump_host.subnet_cidr
 }}
 
 resource "aws_ssm_association" "allow_postgres_{a}" {{

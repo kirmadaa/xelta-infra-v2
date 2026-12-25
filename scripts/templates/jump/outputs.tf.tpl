@@ -5,7 +5,7 @@ output "public_ip" {
   value       = module.jump_host.public_ip
 }
 
-output "instance_id" {
-  description = "Instance ID for `aws ssm start-session --region ap-south-1 --target`."
-  value       = module.jump_host.instance_id
+output "asg_name" {
+  description = "Auto Scaling group that holds the jump host."
+  value       = module.jump_host.asg_name
 }
