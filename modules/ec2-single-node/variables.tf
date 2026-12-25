@@ -139,3 +139,9 @@ variable "associate_public_ip_address" {
   description = "Give the node a public address at launch. Only for a node in a public subnet, which needs one to reach the AWS APIs."
   default     = false
 }
+
+variable "spot_allocation_strategy" {
+  type        = string
+  description = "How the group chooses among spot_instance_types. lowest-price is cheapest but is interrupted more often."
+  default     = "price-capacity-optimized"
+}

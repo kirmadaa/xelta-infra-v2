@@ -273,7 +273,7 @@ resource "aws_autoscaling_group" "this" {
       instances_distribution {
         on_demand_base_capacity                  = 0
         on_demand_percentage_above_base_capacity = 0
-        spot_allocation_strategy                 = "price-capacity-optimized"
+        spot_allocation_strategy                 = var.spot_allocation_strategy
       }
 
       launch_template {

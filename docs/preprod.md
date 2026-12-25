@@ -47,7 +47,7 @@ The frontend image may have dev's API address baked in at build time. If so, bui
 
 ## Jump host
 
-One small Spot instance in ap-south-1 with a fixed public IP (layer `jump`) reaches the PostgreSQL and Redis of all three regions over the private peering. The databases themselves stay private.
+One Spot instance in ap-south-1 (the cheapest available type, normally a `t4g.micro`) with a fixed public IP (layer `jump`) reaches the PostgreSQL and Redis of all three regions over the private peering. The databases themselves stay private.
 
 1. Actions, `Deploy`, from this branch: environment `preprod`, action `apply`, region `all`, layer `jump`. The end of the apply log prints `public_ip`.
 2. From CloudShell or any machine with dev-account credentials, the Session Manager plugin and OpenSSH, load a dump into a region (`in`, `eu` or `us`) or open a shell. No SSH key or open port is involved:
@@ -63,7 +63,7 @@ On the host, `xdb check` tests all six databases, and dump files are in `/data/d
 
 `xdb restore` takes `.sql`, `.sql.gz` or a `pg_dump -Fc` file and is all or nothing: on an error the database stays as it was. Make plain SQL dumps with `pg_dump --no-owner --no-privileges`, because dev's roles do not exist here. `xdb dump`, `xdb psql` and `xdb redis` do what they say. For a desktop client, tunnel: `ssh -L 5433:pg-regional.eu-north-1.platform.internal:5432 ec2-user@<public_ip>`.
 
-Each database node has a 10 GB disk shared by PostgreSQL and Redis (`data_volume_size` in `modules/data-node`). The jump host's own 30 GB `/data` volume and its public IP move to the replacement after a Spot interruption. Anyone who can log in can read all three databases, so use test data, not customer data: loading EU customers' data through Mumbai breaks the residency rule this environment is meant to test.
+Each database node has a 10 GB disk shared by PostgreSQL and Redis (`data_volume_size` in `modules/data-node`). The jump host's own 10 GB `/data` volume (`disk_gb`) and its public IP move to the replacement after a Spot interruption. Anyone who can log in can read all three databases, so use test data, not customer data: loading EU customers' data through Mumbai breaks the residency rule this environment is meant to test.
 
 If a `jump` deploy is cancelled or killed part-way, run `scripts/preprod.sh jump-reset` before the next one, or tick `reset_jump` on it: it deletes the half-created pieces and the state lock. To remove only the host: `Destroy` with layer `jump`.
 

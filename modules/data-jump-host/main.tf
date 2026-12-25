@@ -166,12 +166,13 @@ module "node" {
   ami_id                      = var.ami_id
   instance_type               = var.instance_types[0]
   spot_instance_types         = var.instance_types
+  spot_allocation_strategy    = "lowest-price"
   subnet_id                   = aws_ec2_subnet_cidr_reservation.fixed_ip.subnet_id
   fixed_private_ip            = local.fixed_ip
   associate_public_ip_address = true
   security_group_ids          = [aws_security_group.jump.id]
 
-  root_volume_size = 10
+  root_volume_size = 8
   data_volume_size = var.disk_gb
   data_mount_path  = "/data"
 
