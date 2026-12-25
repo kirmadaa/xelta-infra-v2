@@ -37,7 +37,7 @@ Names follow the data contract: `pg-regional.<region>.platform.internal`, `redis
    | `__BACKEND_HOST__` | this region's backend (port 5000) |
 
    `XELTA_CELL_SECRET` and the three Kong addresses are the same in every region, so write them into `kong.env` as they are. Remove every dev database and Redis host from the files. Then run `scripts/preprod.sh env` with dev-account credentials.
-5. In Cloudflare, point the app and API names at an ALB. A plain proxied record reaches one region at a time; reaching all three needs a load balancer, as in prod.
+5. In Cloudflare, point the app and API names at an ALB. A plain proxied record reaches one region at a time; to reach all three, use the Worker in [cloudflare/preprod-router](../cloudflare/preprod-router/README.md) (prod uses a Cloudflare load balancer).
 
 The application repositories can deploy here once dev's `global/iam` is applied (`Deploy`, environment `dev`, region `global`, layer `global/iam`): their pipelines use dev's build and ECS deploy roles from a GitHub environment named `preprod` in their own repository.
 
@@ -89,6 +89,6 @@ A Spot interruption takes a node or task away for a few minutes. The database no
 
 1. Actions, `Destroy`, from this branch: environment `preprod`, action `destroy`, confirm `preprod`. (`preview` first if you want to read it.)
 2. `scripts/preprod.sh clean` deletes the generated passwords.
-3. Remove the Cloudflare records and the `preprod` GitHub environment.
+3. Remove the Cloudflare Worker, its records and the `preprod` GitHub environment.
 
 Buckets are emptied automatically. KMS keys sit in a 7-day deletion window, during which they are not billed. The empty state files stay in `xelta-dev-global-tfstate`.
