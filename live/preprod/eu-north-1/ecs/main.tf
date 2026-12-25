@@ -37,8 +37,19 @@ locals {
   capacity_strategy   = [{ capacity_provider = "FARGATE_SPOT", base = 0, weight = 1 }]
   namespace_name      = "ecs.preprod.eu-north-1.platform.internal"
 
-  config_fetcher_image = "${local.account}.dkr.ecr.${local.region}.amazonaws.com/mirror/ecr-public/aws-cli/aws-cli:${var.aws_cli_tag}"
-  kong_image           = var.kong_image
+  # Dev has no ECR pull-through cache: stand-in images come straight from public ECR
+  # until the application pipelines roll real ones.
+  config_fetcher_image = "public.ecr.aws/aws-cli/aws-cli:${var.aws_cli_tag}"
+  kong_image           = coalesce(var.kong_image, "public.ecr.aws/docker/library/kong@sha256:e9b87ddd0e6087792586e2cbba5ce91eadcbdd3d3673249aa4606f7207408c0d") # default: kong 3.9.5 (latest OSS)
+  nginx_image          = "public.ecr.aws/docker/library/nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10"                          # nginx 1.27-alpine
+  frontend_image       = coalesce(var.frontend_image, local.nginx_image)
+  backend_image        = coalesce(var.backend_image, local.nginx_image)
+
+  # nginx answers 200 on every path on the service port, which satisfies the
+  # container health check (/api/health, /health) and the ALB target group.
+  nginx_command = { for name, port in { frontend = 3000, backend = 5000 } :
+    name => ["/bin/sh", "-c", "echo 'server { listen ${port}; location / { return 200 ok; } }' > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'"]
+  }
 
   tags = {
     Project     = "xelta"
@@ -372,9 +383,9 @@ module "kong" {
   config_fetcher_image = local.config_fetcher_image
   force_destroy        = true
 
-  # The xlt-kong image renders its config from env at start; the env comes from S3.
-  image_renders_config = true
-  env_file_object_keys = [".env"]
+  # Stock Kong with the baseline kong.yml from S3. The xlt-kong pipeline switches the
+  # service to the xlt-kong image, which renders its config from the S3 .env.
+  image_renders_config = false
 
   # Always readable by the task execution role, so the xlt-kong pipeline can switch the
   # service to an environmentFiles task definition without an infra change.
@@ -410,16 +421,17 @@ module "frontend" {
   cluster_name = module.ecs_cluster.cluster_name
   cluster_arn  = module.ecs_cluster.cluster_arn
 
-  task_cpu        = 256
-  task_memory     = 512
-  container_image = var.frontend_image
-  container_port  = 3000
+  task_cpu          = 256
+  task_memory       = 512
+  container_image   = local.frontend_image
+  container_command = var.frontend_image == "" ? local.nginx_command["frontend"] : null
+  container_port    = 3000
 
   # Next.js route app/api/health/route.ts.
   health_check_path = "/api/health"
 
-  env_bucket_arn       = module.ecs_cluster.env_bucket_arn
-  env_file_object_keys = [".env"]
+  env_bucket_arn = module.ecs_cluster.env_bucket_arn
+  # No env file while the stand-in image runs; the pipelines add it with the real image.
 
   permissions_boundary_arn = local.permissions_boundary_arn
   kms_key_arn              = local.kms_data_arn
@@ -452,16 +464,17 @@ module "backend" {
   cluster_name = module.ecs_cluster.cluster_name
   cluster_arn  = module.ecs_cluster.cluster_arn
 
-  task_cpu        = 512
-  task_memory     = 1024
-  container_image = var.backend_image
-  container_port  = 5000
+  task_cpu          = 512
+  task_memory       = 1024
+  container_image   = local.backend_image
+  container_command = var.backend_image == "" ? local.nginx_command["backend"] : null
+  container_port    = 5000
 
   # app-xelta serves GET /health on port 5000 (src/server.js).
   health_check_path = "/health"
 
-  env_bucket_arn       = module.ecs_cluster.env_bucket_arn
-  env_file_object_keys = [".env"]
+  env_bucket_arn = module.ecs_cluster.env_bucket_arn
+  # No env file while the stand-in image runs; the pipelines add it with the real image.
 
   permissions_boundary_arn = local.permissions_boundary_arn
   kms_key_arn              = local.kms_data_arn

@@ -128,9 +128,9 @@ jobs:
           ARGOCD_CHART_VERSION: ${{ vars.ARGOCD_CHART_VERSION }}
         run: |
           case "$ROOT" in
-            # Dev runs stand-in images (nginx, stock Kong) until the application
+            # Dev and preprod run stand-in images (nginx, stock Kong) until the application
             # pipelines roll real ones, so only prep and prod need image digests.
-            live/dev/*/ecs)  need="DOMAIN_NAME" ;;
+            live/dev/*/ecs | live/preprod/*/ecs) need="DOMAIN_NAME" ;;
             */ecs)           need="DOMAIN_NAME FRONTEND_IMAGE BACKEND_IMAGE KONG_IMAGE" ;;
             */k3s-bootstrap) need="GITOPS_REPO_URL ARGOCD_CHART_VERSION" ;;
             *)               need="" ;;

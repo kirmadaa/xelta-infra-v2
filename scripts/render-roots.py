@@ -104,7 +104,7 @@ ENVS["preprod"] = dict(
     layers=[
         ("network", "network", {"own_alb", "ephemeral"}),
         ("data", "data", set()),
-        ("ecs", "ecs", {"own_alb", "ephemeral"}),
+        ("ecs", "ecs", {"own_alb", "ephemeral", "bootstrap"}),
     ],
 )
 PREPROD_NETS = {
