@@ -45,6 +45,8 @@ Leave `FRONTEND_IMAGE`, `BACKEND_IMAGE` and `KONG_IMAGE` unset for preprod: the 
 
 The frontend image may have dev's API address baked in at build time. If so, build one for the preprod API hostname first.
 
+Addresses, passwords and example env files: [preprod-connections.md](preprod-connections.md).
+
 ## Jump host
 
 One Spot instance in ap-south-1 (the cheapest available type, normally a `t4g.micro`) with a fixed public IP (layer `jump`) reaches the PostgreSQL and Redis of all three regions over the private peering. The databases themselves stay private.
