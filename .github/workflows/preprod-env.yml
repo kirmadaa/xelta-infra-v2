@@ -1,0 +1,42 @@
+name: Preprod env files
+
+# Makes preprod's env files from dev's (scripts/preprod-env-from-dev.py): the same settings,
+# with each region's own PostgreSQL, Redis and cell values. Logs show variable names only.
+#   check    read and convert, change nothing
+#   upload   also write the nine files. A running service reads them at its next deploy.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: check only, or upload the files
+        type: choice
+        required: true
+        default: check
+        options: [check, upload]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preprod-env
+  cancel-in-progress: false
+
+jobs:
+  env:
+    runs-on: ubuntu-latest
+    environment: preprod
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same credentials as the Deploy workflow. Preprod and dev share one account.
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      - run: python3 scripts/preprod-env-from-dev.py "$ACTION"
+        env:
+          ACTION: ${{ inputs.action }}
