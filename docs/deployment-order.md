@@ -28,7 +28,7 @@ Prep and dev follow the same order inside their own trees. Prep lives in the pro
 | GitHub environments `dev`, `prep`, `prod` with required reviewers (two for prod) | repository settings |
 | Repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (stop-gap until the workflows move to the OIDC roles from `global/iam`) | already set |
 | Repository variables `GH_ORG` (optional), `DOMAIN_NAME`, `GITOPS_REPO_URL`, `ARGOCD_CHART_VERSION`, and per environment `FRONTEND_IMAGE`, `BACKEND_IMAGE`, `KONG_IMAGE` (digests) | see README |
-| A built Kong OSS 3.9.x image in `platform/kong`, and frontend and backend images in `apps/` | the build pipeline pushes to us-east-2 and waits for replication |
+| A built Kong OSS 3.9.x image in `platform/kong`, and frontend and backend images in `apps/` | prod: the build pipeline pushes to us-east-2 and waits for replication |
 | Node AMI (arm64) from the monthly image pipeline; until it exists the `k3s` roots fall back to public Amazon Linux 2023 arm64 | `var.ami_id` |
 
 ## First deployment of production
@@ -59,7 +59,7 @@ Reverse of the above, region by region, after draining the region at Cloudflare.
 
 ## Application pipelines and S3 env files (dev)
 
-`app-xelta-frontend`, `app-xelta` and `xlt-kong` each carry `.github/workflows/deploy-dev-ecs.yml`: build, push to ECR (`apps/app-xelta-frontend`, `apps/app-xelta`, `platform/kong`, us-east-2), register a task definition revision and roll the service. They assume `xelta-dev-global-iam-ci-build` and `xelta-dev-global-iam-ecs-deploy` through GitHub OIDC; the repositories are listed in `CI_GITHUB_REPOS` in `scripts/render-roots.py` (`ci_github_repos` in `global/iam`).
+`app-xelta-frontend`, `app-xelta` and `xlt-kong` each carry `.github/workflows/deploy-dev-ecs.yml`: build, push to ECR (`apps/app-xelta-frontend`, `apps/app-xelta`, `platform/kong`, ap-south-1), register a task definition revision and roll the service. They assume `xelta-dev-global-iam-ci-build` and `xelta-dev-global-iam-ecs-deploy` through GitHub OIDC; the repositories are listed in `CI_GITHUB_REPOS` in `scripts/render-roots.py` (`ci_github_repos` in `global/iam`).
 
 Setup, once:
 

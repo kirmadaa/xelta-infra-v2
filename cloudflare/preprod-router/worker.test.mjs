@@ -24,6 +24,7 @@ test("nearest region", () => {
   assert.equal(nearestRegion(IN), "in");
   assert.equal(nearestRegion(EU), "eu");
   assert.equal(nearestRegion(US), "us");
+  assert.equal(nearestRegion({ continent: "AF" }), "in");
   assert.equal(nearestRegion({ continent: "AS", isEUCountry: "1" }), "eu");
   assert.equal(nearestRegion(undefined), "in");
 });

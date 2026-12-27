@@ -26,12 +26,11 @@ export function nearestRegion(cf = {}) {
   if (cf.isEUCountry === "1") return "eu"; // before continent: some EU countries lie outside Europe
   switch (cf.continent) {
     case "EU":
-    case "AF":
       return "eu";
     case "NA":
     case "SA":
       return "us";
-    default: // Asia, Oceania, unknown
+    default: // Asia, Africa, Oceania, unknown
       return "in";
   }
 }
@@ -67,7 +66,7 @@ export default {
     const region = pickRegion(request);
 
     // The API never moves to another region by itself: a retried write could run
-    // twice, and a new sign-up could be stored in the wrong region.
+    // twice. Kong answers 503 itself when it cannot reach a user's home region.
     const canRetry = hostname === APP_HOST && (request.method === "GET" || request.method === "HEAD");
     if (!canRetry) return tag(await send(request, region), region);
 

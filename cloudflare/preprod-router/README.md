@@ -4,12 +4,13 @@ One Worker for both hostnames: `app-test.xelta.ai` (frontend) and `api-test.xelt
 
 | Visitor in | Region |
 | --- | --- |
-| EU countries, rest of Europe, Africa | Stockholm (`eu`) |
+| EU countries, rest of Europe | Stockholm (`eu`) |
 | North and South America | Ohio (`us`) |
-| Asia, Oceania, unknown | Mumbai (`in`) |
+| Asia, Africa, Oceania, unknown | Mumbai (`in`) |
 
 - It does not read tokens. A user away from home reaches the nearest Kong, and Kong forwards to the home region.
-- Region down (502, 503, 504, 52x): frontend page loads (GET, HEAD) try the other two regions. The API and all writes return the error, because a retried write could run twice and a sign-up could be stored in the wrong region.
+- Region down (502, 503, 504, 52x): frontend page loads (GET, HEAD) try the other two regions. The API and all writes return the error, because a retried write could run twice.
+- Kong picks a new user's home region from the country in `CF-IPCountry`, not from the region the Worker chose. `x-test-region` does not change that country.
 - Every response except a WebSocket upgrade carries `x-edge-region`, the region the Worker chose.
 
 ## Set up
