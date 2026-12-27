@@ -20,6 +20,8 @@ DEV_REGION, DEV_SHORT = "ap-south-1", "aps1"
 REGIONS = {"ap-south-1": ("aps1", "in"), "eu-north-1": ("eun1", "eu"), "us-east-2": ("use2", "us")}
 HOSTS = {"app-dev.xelta.ai": "app-test.xelta.ai", "api-dev.xelta.ai": "api-test.xelta.ai"}
 APP, API = "https://app-test.xelta.ai", "https://api-test.xelta.ai"
+# Not PostgreSQL or Redis, only on the same host as one of them in dev: keeps dev's value.
+KEEP = {"ELASTICSEARCH_URL"}
 REQUIRED = {
     "backend": ["JWT_SECRET", "DATABASE_URL", "XELTA_GATEWAY_SECRET"],
     "kong": ["XELTA_GATEWAY_SECRET", "CSRF_ENABLED", "DEBUG_LOG", "RL_GLOBAL_PER_MIN",
@@ -131,7 +133,7 @@ def convert(service, dev, region, pg_password, redis_password, cell_secret):
 
     problems = [f"{n} is missing or a placeholder in dev's file" for n in REQUIRED[service] if unset(env.get(n))]
     problems += [f"{n} still points at a dev PostgreSQL or Redis server"
-                 for n, v in env.items() if any(h in v for h in old_hosts)]
+                 for n, v in env.items() if n not in KEEP and any(h in v for h in old_hosts)]
     return env, problems
 
 
