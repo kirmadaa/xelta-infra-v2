@@ -21,6 +21,10 @@ tg_arn() { aws elbv2 describe-target-groups --names "$NAME-fe" --query 'TargetGr
 sd_id() { aws servicediscovery list-services --filters "Name=NAMESPACE_ID,Values=$NS,Condition=EQ" --query "Services[?Name=='$BACKEND_DNS']|[0].Id" --output text; }
 rule_arn() { aws elbv2 describe-rules --listener-arn "$LISTENER" --query "Rules[?Conditions[?Field=='host-header' && contains(HostHeaderConfig.Values, '$HOST')]]|[0].RuleArn" --output text; }
 own_cert() { aws acm list-certificates --includes keyTypes=RSA_2048,EC_prime256v1 --query "CertificateSummaryList[?DomainName=='$HOST']|[0].CertificateArn" --output text; }
+image() { # by digest, so a task never picks up a moved tag
+  local d; d=$(aws ecr describe-images --repository-name "apps/tmpv2-$1" --image-ids imageTag=staging --query 'imageDetails[0].imageDigest' --output text 2>/dev/null) || return 0
+  none "$d" || echo "$ACCOUNT.dkr.ecr.ap-south-1.amazonaws.com/apps/tmpv2-$1@$d"
+}
 allow() { # direction group peer-group port
   local out
   out=$(aws ec2 "authorize-security-group-$1" --group-id "$2" --ip-permissions "IpProtocol=tcp,FromPort=$4,ToPort=$4,UserIdGroupPairs=[{GroupId=$3,Description=$NAME}]" 2>&1) ||
@@ -134,17 +138,19 @@ up() {
     ensure_role "$s"
     aws s3api head-object --bucket "$BUCKET" --key "services/$s/.env" >/dev/null 2>&1 || { echo "env file missing: services/$s/.env"; missing=1; }
   done
-  if [ "$missing" = 1 ]; then echo "services not started: env files are missing"; return 0; fi
-  : "${FRONTEND_IMAGE:?}" "${BACKEND_IMAGE:?}"
+  local fe_img be_img
+  fe_img=$(image frontend); be_img=$(image backend)
+  for s in "frontend $fe_img" "backend $be_img"; do none "${s#* }" && { echo "image missing: ${s%% *}"; missing=1; }; done
+  if [ "$missing" = 1 ]; then echo "services not started yet"; return 0; fi
   [ -z "$NEW_ROLE" ] || sleep 15   # new IAM roles take a moment to be usable
 
   # Staging's own backend uses the same databases, so its cron schedules (user emails among
   # them) must not run a second time here.
   # shellcheck disable=SC2016
   local nocron='{"command":["sh","-c","echo \"require('"'node-cron'"').schedule=()=>({start(){},stop(){}})\" > /app/nocron.js; export NODE_OPTIONS=\"$NODE_OPTIONS --require /app/nocron.js\"; node src/server.js & node src/modules/adTemplates/workers/adTemplate.worker.js & node src/modules/community/workers/communityMedia.worker.js & wait"],"environment":[{"name":"PORT","value":"5000"},{"name":"REFERRAL_RETRY_CRON_ENABLED","value":"false"}]}'
-  ensure_service backend 5000 1024 2048 "$BACKEND_IMAGE" /health "$be_sg" "$nocron" \
+  ensure_service backend 5000 1024 2048 "$be_img" /health "$be_sg" "$nocron" \
     --service-registries "registryArn=arn:aws:servicediscovery:ap-south-1:$ACCOUNT:service/$sd"
-  ensure_service frontend 3000 1024 2048 "$FRONTEND_IMAGE" /api/health "$fe_sg" '{"environment":[{"name":"HOSTNAME","value":"0.0.0.0"},{"name":"PORT","value":"3000"}]}' \
+  ensure_service frontend 3000 1024 2048 "$fe_img" /api/health "$fe_sg" '{"environment":[{"name":"HOSTNAME","value":"0.0.0.0"},{"name":"PORT","value":"3000"}]}' \
     --load-balancers "targetGroupArn=$tg,containerName=frontend,containerPort=3000" --health-check-grace-period-seconds 180
 
   local failed=0
