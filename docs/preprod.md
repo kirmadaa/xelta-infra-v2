@@ -5,7 +5,7 @@ A short-lived copy of the production request path, used to test regional cells: 
 | | Preprod | Compared with prod |
 | --- | --- | --- |
 | Regions | ap-south-1, eu-north-1, us-east-2, fully peered | same |
-| Account | dev (reuses its permission boundary, ECR images and global state bucket) | separate account |
+| Account | dev (reuses its permission boundary, CI roles and global state bucket) | separate account |
 | Frontend, backend, Kong | same modules and templates, 1 task each per region, 100% Fargate Spot | 2 tasks, on-demand base |
 | PostgreSQL | one independent database per region on a small Spot node; no replication | **stand-in**: the real tier is built by the data repository |
 | Valkey (Redis) | one independent instance per region, on the same node; no replication | no replica or Sentinel, so no automatic failover |
@@ -90,5 +90,11 @@ A Spot interruption takes a node or task away for a few minutes. The database no
 1. Actions, `Destroy`, from this branch: environment `preprod`, action `destroy`, confirm `preprod`. (`preview` first if you want to read it.)
 2. `scripts/preprod.sh clean` deletes the generated passwords.
 3. Remove the Cloudflare Worker, its records and the `preprod` GitHub environment.
+
+The application images are not part of Terraform. To delete them too:
+
+```bash
+for r in ap-south-1 eu-north-1 us-east-2; do for n in apps/preprod-app-xelta-frontend apps/preprod-app-xelta platform/preprod-kong; do aws ecr delete-repository --region $r --repository-name $n --force; done; done
+```
 
 Buckets are emptied automatically. KMS keys sit in a 7-day deletion window, during which they are not billed. The empty state files stay in `xelta-dev-global-tfstate`.

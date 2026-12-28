@@ -4,7 +4,7 @@ Self-contained brief. Build one deploy pipeline in each application repository t
 
 ## 1. Goal and scope
 
-| Repository | Service | Container name | Port | New ECR repository (`ap-south-1`) |
+| Repository | Service | Container name | Port | New ECR repository (one in each region) |
 | --- | --- | --- | --- | --- |
 | `matchbest-group/app-xelta-frontend` | frontend | `frontend` | 3000 | `apps/preprod-app-xelta-frontend` |
 | `matchbest-group/app-xelta` | backend | `backend` | 5000 | `apps/preprod-app-xelta` |
@@ -43,17 +43,17 @@ Rules:
 - Env file: `s3://xelta-preprod-<short>-ecs-env-<account>/services/<service>/.env`
 - Logs: CloudWatch `/ecs/xelta-preprod-<short>-ecs-<service>` in that region
 - Fargate Spot, Linux **x86_64**, 1 task per service and region (maximum 2). Frontend 0.25 vCPU / 512 MB, backend and Kong 0.5 vCPU / 1 GB.
-- Images are stored once, in `ap-south-1`; the other two regions pull from there. No replication is needed.
+- Each region has its own ECR repository, and its tasks pull only from it. Build once and push the same image to all three from GitHub (uploads are free); do not use ECR replication or cross-region pulls (both are billed).
 - Public names: `https://app-test.xelta.ai` (frontend), `https://api-test.xelta.ai` (Kong, then backend).
 
 Roles, both assumed through OIDC from a job that declares `environment: preprod`:
 
 | Role | May | May not |
 | --- | --- | --- |
-| `xelta-dev-global-iam-ci-build` | create and push `apps/*` and `platform/*` in ECR `ap-south-1` | use ECR in another region |
+| `xelta-dev-global-iam-ci-build` | create and push the repositories above in all three regions | push other repositories outside `ap-south-1` |
 | `xelta-dev-global-iam-ecs-deploy` | describe and update services, register task definitions, read env files | run one-off tasks, read logs or Parameter Store, write env files |
 
-**Use the separate ECR repositories above, not dev's.** Dev's pipelines set a rule that keeps only the last two images. In a shared repository, two dev builds would delete the image preprod runs, and the next Spot restart could not pull it.
+**Use the `preprod-` repositories above, not dev's.** Dev's pipelines set a rule that keeps only the last two images. In a shared repository, two dev builds would delete the image preprod runs, and the next Spot restart could not pull it.
 
 ## 4. What the image must do
 
@@ -103,6 +103,7 @@ case "$REGION" in
   *) echo "unknown region $REGION" >&2; exit 1 ;;
 esac
 [[ "$IMAGE" =~ @sha256:[a-f0-9]{64}$ ]] || { echo "IMAGE must be pinned by digest" >&2; exit 1; }
+[[ "$IMAGE" == *".dkr.ecr.$REGION.amazonaws.com/"* ]] || { echo "IMAGE must come from the ECR of $REGION" >&2; exit 1; }
 
 export AWS_DEFAULT_REGION="$REGION" AWS_PAGER=""
 cluster="xelta-preprod-$short-ecs"
@@ -176,7 +177,8 @@ concurrency:
 env:
   SERVICE: backend
   ECR_REPOSITORY: apps/preprod-app-xelta
-  ECR_REGION: ap-south-1
+  REGIONS: ap-south-1 eu-north-1 us-east-2
+  REGISTRY_ID: ${{ vars.AWS_ACCOUNT_ID }}
 
 jobs:
   build:
@@ -190,17 +192,29 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/xelta-dev-global-iam-ci-build
-          aws-region: ${{ env.ECR_REGION }}
+          aws-region: ap-south-1
 
-      - name: Create the image repository on first use
+      - name: Create the image repositories on first use, and log in
+        id: ecr
         run: |
-          aws ecr describe-repositories --repository-names "$ECR_REPOSITORY" >/dev/null 2>&1 ||
-            aws ecr create-repository --repository-name "$ECR_REPOSITORY" \
-              --image-tag-mutability IMMUTABLE --image-scanning-configuration scanOnPush=true >/dev/null
-          aws ecr put-lifecycle-policy --repository-name "$ECR_REPOSITORY" --lifecycle-policy-text \
-            '{"rules":[{"rulePriority":1,"description":"Keep 10 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}' >/dev/null
+          set -euo pipefail
+          keep='{"rules":[{"rulePriority":1,"description":"Keep 5 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":5},"action":{"type":"expire"}}]}'
+          {
+            echo "tags<<EOF"
+            for region in $REGIONS; do
+              registry="$REGISTRY_ID.dkr.ecr.$region.amazonaws.com"
+              aws ecr describe-repositories --region "$region" --repository-names "$ECR_REPOSITORY" >/dev/null 2>&1 ||
+                aws ecr create-repository --region "$region" --repository-name "$ECR_REPOSITORY" \
+                  --image-tag-mutability IMMUTABLE --image-scanning-configuration scanOnPush=true >/dev/null
+              aws ecr put-lifecycle-policy --region "$region" --repository-name "$ECR_REPOSITORY" \
+                --lifecycle-policy-text "$keep" >/dev/null
+              aws ecr get-login-password --region "$region" |
+                docker login --username AWS --password-stdin "$registry" >/dev/null
+              echo "$registry/$ECR_REPOSITORY:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            done
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
-      - uses: aws-actions/amazon-ecr-login@v2
       - uses: docker/setup-buildx-action@v3
 
       - id: build
@@ -210,7 +224,7 @@ jobs:
           platforms: linux/amd64
           provenance: false
           push: true
-          tags: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.ap-south-1.amazonaws.com/${{ env.ECR_REPOSITORY }}:${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          tags: ${{ steps.ecr.outputs.tags }} # one per region, same digest
 
   deploy:
     needs: build
@@ -232,7 +246,7 @@ jobs:
       - run: bash scripts/deploy-preprod.sh
         env:
           REGION: ${{ matrix.region }}
-          IMAGE: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.ap-south-1.amazonaws.com/${{ env.ECR_REPOSITORY }}@${{ needs.build.outputs.digest }}
+          IMAGE: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ matrix.region }}.amazonaws.com/${{ env.ECR_REPOSITORY }}@${{ needs.build.outputs.digest }}
 ```
 
 - The **Run workflow** button appears only once the file is on the repository's default branch. After that any branch can be chosen.
@@ -261,7 +275,8 @@ First deployment: **backend, then Kong, then frontend.** Later ones in any order
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` | Section 2 step 1 not applied, the job lacks `environment: preprod` or `id-token: write`, or the repository is not in the trusted list. Names are case-sensitive. GitHub may send the subject with numeric IDs (`matchbest-group@<id>/<repo>@<id>`); that form is trusted today only for `xlt-kong` and `xlt-platform-workflows`. Compare with the subject in CloudTrail and ask for it to be added to `CI_GITHUB_REPOS` in `scripts/render-roots.py`. |
 | `cannot read s3://...env` | Env files not uploaded. |
 | `ResourceInitializationError` in the service events | The env file is missing or malformed: one `KEY=value` per line, no quotes, no `export`. |
-| `CannotPullContainerError` | Wrong region or digest, or the image was expired. |
+| `CannotPullContainerError` | The image is missing in that region's ECR, or was expired. |
+| `not authorized to perform: ecr:...` in Stockholm or Ohio | Section 2 step 1 was applied before the per-region change. Apply it again from the branch. |
 | `exec format error` | Image not built for `linux/amd64`. |
 | Task starts, then "failed container health checks" | No `wget`, wrong port or path, or listening on `127.0.0.1` or `$HOSTNAME` only. |
 | `unable to place a task` / capacity | No Spot capacity at the moment. Run again later. |
