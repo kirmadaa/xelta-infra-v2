@@ -31,9 +31,9 @@ module "data_jump_host" {
 | `permissions_boundary_arn` | Permission boundary for the instance role. | `string` | **required** |
 | `ssh_public_key` | OpenSSH public key for ec2-user (GitHub variable JUMP_SSH_PUBLIC_KEY). Empty: Session Manager only. A new key takes effect when the instance is replaced. | `string` | `""` |
 | `ssh_allowed_cidrs` | Comma-separated public addresses or CIDRs that may use SSH (GitHub variable JUMP_ALLOWED_CIDRS), for example 203.0.113.7. | `string` | `""` |
-| `instance_types` | arm64 Spot instance types the host may run on. The cheapest available one is used; the larger ones are fallbacks for when a zone has no Spot capacity. | `list(string)` | `["t4g.micro", "t4g.small", "t4g.medium", "c6g.medium"]` |
+| `instance_types` | arm64 Spot instance types the host may run on. The cheapest available one is used; the larger ones are fallbacks for when a zone has no Spot capacity. | `list(string)` | `["t4g.nano", "t4g.micro", "t4g.small"]` |
 | `az_index` | Which ap-south-1 zone holds the host. ap-south-1a (0) had no t4g.small Spot capacity. | `number` | `1` |
-| `disk_gb` | Size in GiB of the volume for dump files, mounted at /data. It can grow in place but not shrink. | `number` | `10` |
+| `disk_gb` | Size in GiB of the volume for dump files, mounted at /data. It can grow in place but not shrink. | `number` | `30` |
 | `tags` | Extra tags. | `map(string)` | `{}` |
 
 ## Outputs

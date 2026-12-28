@@ -310,8 +310,21 @@ resource "aws_autoscaling_group" "this" {
     }
   }
 
-  # Desired/min/max never change; version bumps replace the instance only when an
-  # operator terminates it during a drained, per-region upgrade.
+  # Off by default: version bumps then replace the instance only when an operator
+  # terminates it during a drained, per-region upgrade.
+  dynamic "instance_refresh" {
+    for_each = var.replace_on_change ? [1] : []
+    content {
+      strategy = "Rolling"
+
+      preferences {
+        min_healthy_percentage = 0
+        max_healthy_percentage = 100
+      }
+    }
+  }
+
+  # Desired/min/max never change.
   lifecycle {
     ignore_changes = [desired_capacity]
   }

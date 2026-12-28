@@ -101,12 +101,14 @@ module "node" {
   region_short = var.region_short
   component    = "data"
 
-  ami_id              = var.ami_id
-  instance_type       = var.instance_types[0]
-  spot_instance_types = var.instance_types
-  subnet_id           = var.subnet_id
-  fixed_private_ip    = var.fixed_private_ip
-  security_group_ids  = [aws_security_group.this.id]
+  ami_id                   = var.ami_id
+  instance_type            = var.instance_types[0]
+  spot_instance_types      = var.instance_types
+  spot_allocation_strategy = "lowest-price"
+  replace_on_change        = true
+  subnet_id                = var.subnet_id
+  fixed_private_ip         = var.fixed_private_ip
+  security_group_ids       = [aws_security_group.this.id]
 
   root_volume_size = 10
   data_volume_size = var.data_volume_size

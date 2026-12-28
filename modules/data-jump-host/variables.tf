@@ -86,7 +86,7 @@ variable "ssh_allowed_cidrs" {
 variable "instance_types" {
   description = "arm64 Spot instance types the host may run on. The cheapest available one is used; the larger ones are fallbacks for when a zone has no Spot capacity."
   type        = list(string)
-  default     = ["t4g.micro", "t4g.small", "t4g.medium", "c6g.medium"]
+  default     = ["t4g.nano", "t4g.micro", "t4g.small"]
 }
 
 variable "az_index" {
@@ -98,7 +98,7 @@ variable "az_index" {
 variable "disk_gb" {
   description = "Size in GiB of the volume for dump files, mounted at /data. It can grow in place but not shrink."
   type        = number
-  default     = 10
+  default     = 30
 }
 
 variable "tags" {

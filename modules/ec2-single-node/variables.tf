@@ -145,3 +145,9 @@ variable "spot_allocation_strategy" {
   description = "How the group chooses among spot_instance_types. lowest-price is cheapest but is interrupted more often."
   default     = "price-capacity-optimized"
 }
+
+variable "replace_on_change" {
+  type        = bool
+  description = "Replace the running instance when its launch template or type list changes. The node is down for a few minutes; the data volume and fixed IP are kept."
+  default     = false
+}

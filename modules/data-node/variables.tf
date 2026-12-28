@@ -49,8 +49,8 @@ variable "ami_id" {
 
 variable "instance_types" {
   type        = list(string)
-  description = "arm64 Spot instance types the node may run on, 2 GiB or more. Several, because one type is often out of Spot capacity in a zone."
-  default     = ["t4g.small", "t4g.medium", "c6g.medium", "m6g.medium"]
+  description = "arm64 Spot instance types the node may run on, 1 GiB or more. The cheapest available one is used."
+  default     = ["t4g.micro", "t4g.small"]
 }
 
 variable "data_volume_size" {

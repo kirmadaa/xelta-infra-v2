@@ -49,7 +49,7 @@ Addresses, passwords and example env files: [preprod-connections.md](preprod-con
 
 ## Jump host
 
-One Spot instance in ap-south-1 (the cheapest available type, normally a `t4g.micro`) with a fixed public IP (layer `jump`) reaches the PostgreSQL and Redis of all three regions over the private peering. The databases themselves stay private.
+One Spot instance in ap-south-1 (the cheapest available type, normally a `t4g.nano`) with a fixed public IP (layer `jump`) reaches the PostgreSQL and Redis of all three regions over the private peering. The databases themselves stay private.
 
 1. Actions, `Deploy`, from this branch: environment `preprod`, action `apply`, region `all`, layer `jump`. The end of the apply log prints `public_ip`.
 2. From CloudShell or any machine with dev-account credentials, the Session Manager plugin and OpenSSH, load a dump into a region (`in`, `eu` or `us`) or open a shell. No SSH key or open port is involved:
@@ -61,11 +61,11 @@ One Spot instance in ap-south-1 (the cheapest available type, normally a `t4g.mi
 
 On the host, `xdb check` tests all six databases, and dump files are in `/data/dumps`.
 
-**Direct SSH to the public IP** is optional and closed by default. Set the `preprod` environment variables `JUMP_SSH_PUBLIC_KEY` (one line, for example the content of `~/.ssh/id_ed25519.pub`; never the private key) and `JUMP_ALLOWED_CIDRS` (your public IPv4 address; several separated by commas; `0.0.0.0/0` is refused), then deploy the layer. The key is installed at boot: if the host already runs, terminate the instance and its replacement picks it up.
+**Direct SSH to the public IP** is optional and closed by default. Set the `preprod` environment variables `JUMP_SSH_PUBLIC_KEY` (one line, for example the content of `~/.ssh/id_ed25519.pub`; never the private key) and `JUMP_ALLOWED_CIDRS` (your public IPv4 address; several separated by commas; `0.0.0.0/0` is refused), then deploy the layer. The key is installed at boot: a deploy that changes it replaces the instance.
 
 `xdb restore` takes `.sql`, `.sql.gz` or a `pg_dump -Fc` file and is all or nothing: on an error the database stays as it was. Make plain SQL dumps with `pg_dump --no-owner --no-privileges`, because dev's roles do not exist here. `xdb dump`, `xdb psql` and `xdb redis` do what they say. For a desktop client, tunnel: `ssh -L 5433:pg-regional.eu-north-1.platform.internal:5432 ec2-user@<public_ip>`.
 
-Each database node has a 10 GB disk shared by PostgreSQL and Redis (`data_volume_size` in `modules/data-node`). The jump host's own 10 GB `/data` volume (`disk_gb`) and its public IP move to the replacement after a Spot interruption. Anyone who can log in can read all three databases, so use test data, not customer data: loading EU customers' data through Mumbai breaks the residency rule this environment is meant to test.
+Each database node has a 10 GB disk shared by PostgreSQL and Redis (`data_volume_size` in `modules/data-node`). The jump host's own 30 GB `/data` volume (`disk_gb`) and its public IP move to the replacement after a Spot interruption. Anyone who can log in can read all three databases, so use test data, not customer data: loading EU customers' data through Mumbai breaks the residency rule this environment is meant to test.
 
 If a `jump` deploy is cancelled or killed part-way, run `scripts/preprod.sh jump-reset` before the next one, or tick `reset_jump` on it: it deletes the half-created pieces and the state lock. To remove only the host: `Destroy` with layer `jump`.
 
@@ -83,7 +83,7 @@ API_HOST=api-preprod.example.com KONG_PATH=/a/protected/route SESSION_COOKIE='na
 
 If `data` fails with insufficient Spot capacity, run it again later or change the region's zone in `DATA_SUBNET_INDEX` (`scripts/render-roots.py`).
 
-A Spot interruption takes a node or task away for a few minutes. The database node returns with the same address and data.
+Each database node is a `t4g.micro` (1 GB; `t4g.small` if there is no capacity), with PostgreSQL and Redis on it. A deploy that changes its settings replaces the server, which takes a few minutes and keeps the data. A Spot interruption takes a node or task away for a few minutes. The database node returns with the same address and data.
 
 ## Destroy
 

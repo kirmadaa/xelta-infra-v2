@@ -26,7 +26,7 @@ module "data_node" {
 | `subnet_id` | Private data subnet that holds the node. | `string` | **required** |
 | `fixed_private_ip` | Fixed private IPv4 address inside subnet_id, kept across Spot replacements. | `string` | **required** |
 | `ami_id` | Amazon Linux 2023 arm64 AMI ID. | `string` | **required** |
-| `instance_types` | arm64 Spot instance types the node may run on, 2 GiB or more. Several, because one type is often out of Spot capacity in a zone. | `list(string)` | `["t4g.small", "t4g.medium", "c6g.medium", "m6g.medium"]` |
+| `instance_types` | arm64 Spot instance types the node may run on, 1 GiB or more. The cheapest available one is used. | `list(string)` | `["t4g.micro", "t4g.small"]` |
 | `data_volume_size` | Size in GiB of the volume that holds both data directories. | `number` | `10` |
 | `postgres_major` | PostgreSQL major version from the Amazon Linux 2023 repository. Set it to the version production will run. | `number` | `17` |
 | `backend_security_group_id` | Security group of the backend tasks (PostgreSQL and Valkey clients). | `string` | **required** |

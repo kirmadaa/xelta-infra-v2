@@ -1,5 +1,14 @@
 # Jump host: public address, database clients, the operator's SSH key and the xdb helper.
 # Runs after the ec2-single-node prelude. Route: ${route}
+# 1 GiB of swap: the smallest types run out of memory during package installs.
+if [ ! -f /swapfile ]; then
+  dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none
+  chmod 600 /swapfile
+  mkswap /swapfile >/dev/null
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+swapon -a
+
 for i in $(seq 1 12); do
   aws ec2 associate-address --region "$REGION" --allocation-id "${allocation_id}" \
     --instance-id "$INSTANCE_ID" --allow-reassociation && break

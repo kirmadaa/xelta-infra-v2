@@ -167,6 +167,7 @@ module "node" {
   instance_type               = var.instance_types[0]
   spot_instance_types         = var.instance_types
   spot_allocation_strategy    = "lowest-price"
+  replace_on_change           = true
   subnet_id                   = aws_ec2_subnet_cidr_reservation.fixed_ip.subnet_id
   fixed_private_ip            = local.fixed_ip
   associate_public_ip_address = true

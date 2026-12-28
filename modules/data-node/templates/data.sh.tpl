@@ -6,6 +6,15 @@ DB="${database}"
 PGDATA="$MOUNT/pgsql"
 VKDATA="$MOUNT/valkey"
 
+# 1 GiB of swap: the smallest types run out of memory during package installs.
+if [ ! -f /swapfile ]; then
+  dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none
+  chmod 600 /swapfile
+  mkswap /swapfile >/dev/null
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+swapon -a
+
 dnf install -y -q "postgresql${postgres_major}-server" "postgresql${postgres_major}-contrib" 'valkey-8.0*' openssl
 
 # get-or-create, so a replacement node keeps the password the services already use.
@@ -42,8 +51,8 @@ listen_addresses = '*'
 password_encryption = scram-sha-256
 ssl = on
 max_connections = 100
-shared_buffers = 384MB
-effective_cache_size = 1GB
+shared_buffers = 128MB
+effective_cache_size = 384MB
 log_connections = on
 log_min_duration_statement = 500
 CONF
@@ -67,7 +76,7 @@ protected-mode no
 dir $VKDATA
 appendonly yes
 save 60 1000
-maxmemory 384mb
+maxmemory 192mb
 maxmemory-policy noeviction
 requirepass $VK_PASSWORD
 CONF
