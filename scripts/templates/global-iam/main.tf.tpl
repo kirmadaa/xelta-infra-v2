@@ -50,13 +50,6 @@ module "iam_baseline" {
   ecr_repository_arns = [
     "arn:aws:ecr:@@ECR_REGION@@:${data.aws_caller_identity.current.account_id}:repository/apps/*",
     "arn:aws:ecr:@@ECR_REGION@@:${data.aws_caller_identity.current.account_id}:repository/platform/*",
-    # @@IF hosts_preprod
-    # Preprod keeps its images in each of its regions.
-    "arn:aws:ecr:eu-north-1:${data.aws_caller_identity.current.account_id}:repository/apps/preprod-*",
-    "arn:aws:ecr:eu-north-1:${data.aws_caller_identity.current.account_id}:repository/platform/preprod-*",
-    "arn:aws:ecr:us-east-2:${data.aws_caller_identity.current.account_id}:repository/apps/preprod-*",
-    "arn:aws:ecr:us-east-2:${data.aws_caller_identity.current.account_id}:repository/platform/preprod-*",
-    # @@END
   ]
 
   tags = local.tags
