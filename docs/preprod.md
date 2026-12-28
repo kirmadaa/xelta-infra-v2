@@ -27,7 +27,7 @@ Names follow the data contract: `pg-regional.<region>.platform.internal`, `redis
    - the dev account's `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` secrets, if dev keeps its own on the `dev` environment.
 2. Actions, `Deploy`, **Use workflow from: this branch**, environment `preprod`, action `apply`, layer `network`. Then `connectivity`, then `data`. (`plan` with layer `all` fails on a new environment: later layers read what earlier ones publish.)
 3. Same again with layer `ecs`. The apply waits for the certificate: add the validation CNAME from the ACM console to Cloudflare (DNS only). It is the same record for all three regions.
-4. Before the application pipelines deploy real images, upload the env files they read; a task whose env file is missing does not start. In `preprod-env/` (git-ignored) create `frontend.env`, `backend.env` and `kong.env`, starting from dev's files (`s3://xelta-dev-aps1-ecs-env-<account>/services/<service>/.env`), and replace the per-region values with these placeholders:
+4. Before the application pipelines deploy real images, upload the env files they read; a task whose env file is missing does not start. Normally: run the workflow `Preprod env files` on `main` with `upload`, which makes them from dev's. By hand instead (this overwrites them): in `preprod-env/` (git-ignored) create `frontend.env`, `backend.env` and `kong.env`, starting from dev's files (`s3://xelta-dev-aps1-ecs-env-<account>/services/<service>/.env`), and replace the per-region values with these placeholders:
 
    | Placeholder | Becomes |
    | --- | --- |

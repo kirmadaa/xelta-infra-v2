@@ -28,7 +28,7 @@ Rules:
    ```
 
 2. **In each application repository, create the GitHub environment `preprod`** with the *variable* (not secret) `AWS_ACCOUNT_ID` = the dev account number. Preprod lives in the dev account.
-3. **Upload the env files** with `scripts/preprod.sh env` in the infrastructure repository (see its `docs/preprod-connections.md`). A task whose env file is missing never starts. The pipelines can read these files but not write them.
+3. **Env files: already uploaded** (27 December 2026) for all three services and regions by the workflow `Preprod env files` on `main` of the infrastructure repository. It converts dev's files with `scripts/preprod-env-from-dev.py`. Run it again (action `upload`) after changing dev's settings or recreating preprod. Do not run `scripts/preprod.sh env`: it would overwrite these files. The pipelines can read the files but not write them.
 
 ## 3. AWS facts
 
@@ -74,11 +74,11 @@ All settings come from the env file, one per service and region, already filled 
 
 - **Precedence:** the task definition's `environment` wins over the env file. Terraform sets some `KONG_*` values and `TRAEFIK_HOST` on Kong this way.
 - **Backend:** its own region's PostgreSQL and Redis only. Reachable only from Kong in the same region, at `backend.ecs.preprod.<region>.platform.internal:5000`.
-- **Frontend:** cannot reach the backend, a database or Redis privately. Server-side calls must also use `https://api-test.xelta.ai`. **CHECK** which variables are baked in at build time (`NEXT_PUBLIC_*`): the preprod image must be built with the preprod API address, so dev's image cannot be reused.
-- **Kong:** must be the `xlt-kong` image, which carries the `xelta-session` plugin and renders its configuration from the environment. Needs its cell code, the same `XELTA_CELL_SECRET` in all regions, Redis (`SESSION_REDIS_*`, `RATELIMIT_REDIS_*`, `XELTA_REDIS_PASSWORD`), its region's backend, and the other Kongs at `http://kong.ecs.preprod.<region>.platform.internal:8000`. **CHECK** exact names in `xlt-kong/.env.example`.
+- **Frontend:** cannot reach the backend, a database or Redis privately. The browser calls the frontend's own address, and its server forwards to Kong at `https://api-test.xelta.ai`. Its env file has `NEXT_PUBLIC_API_BASE_URL=https://app-test.xelta.ai`, `API_BASE_URL` and `KONG_BASE_URL` = `https://api-test.xelta.ai`, and `NEXT_PUBLIC_XELTA_WS=wss://api-test.xelta.ai/ws`. **CHECK** which `NEXT_PUBLIC_*` values are baked in at build time and pass the same values as build arguments; dev's image cannot be reused then.
+- **Kong:** must be the `xlt-kong` image, which carries the `xelta-session` plugin and renders its configuration from the environment. Its env file has `REDIS_URL` (all Redis settings derive from it), `APP_UPSTREAM_URL` (its region's backend), `XELTA_CELL_REGION`, `XELTA_CELL_PEERS`, `XELTA_CELL_SECRET`, `XELTA_GATEWAY_SECRET`, `SESSION_MODE=required` and `TRUST_CF_COUNTRY=true`. The image must support the cell variables: **CHECK** that the version being built does.
 - There is no k3s in preprod: `TRAEFIK_HOST` does not resolve, and routes to k3s services fail. Kong must still start.
-- **CHECK** allowed origins, cookie domain and OAuth redirect URLs for the two `-test` hostnames.
-- **CHECK** MongoDB and R2: the design shares them between regions, and preprod does not provide them. Do not silently reuse dev's data; ask.
+- Allowed origins and OAuth redirect URLs are already changed to the `-test` hostnames. **CHECK** the cookie domain, and that the new redirect URLs are registered with Google, Facebook, LinkedIn and Discord.
+- **MongoDB and every other external service use dev's values.** Preprod therefore reads and writes dev's MongoDB. Only PostgreSQL and Redis are separate. Do not run destructive tests or migrations against MongoDB from preprod.
 
 ### How login and routing must behave
 
@@ -262,7 +262,7 @@ Each region has its own empty PostgreSQL (or the dump loaded into it), so a migr
 First deployment: **backend, then Kong, then frontend.** Later ones in any order.
 
 - [ ] Each workflow is green in all three regions.
-- [ ] `https://app-test.xelta.ai` shows the real application, and its calls go to `https://api-test.xelta.ai`.
+- [ ] `https://app-test.xelta.ai` shows the real application, and its API calls succeed.
 - [ ] A protected API route returns 401 without a token.
 - [ ] After sign-up, the token prefix matches the user's country, and the user exists only in that region's PostgreSQL.
 - [ ] The same token works through the other two regions. With the Cloudflare Worker in place, force one with the header `x-test-region: in`, `eu` or `us`.
@@ -273,7 +273,7 @@ First deployment: **backend, then Kong, then frontend.** Later ones in any order
 | Symptom | Cause |
 | --- | --- |
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` | Section 2 step 1 not applied, the job lacks `environment: preprod` or `id-token: write`, or the repository is not in the trusted list. Names are case-sensitive. GitHub may send the subject with numeric IDs (`matchbest-group@<id>/<repo>@<id>`); that form is trusted today only for `xlt-kong` and `xlt-platform-workflows`. Compare with the subject in CloudTrail and ask for it to be added to `CI_GITHUB_REPOS` in `scripts/render-roots.py`. |
-| `cannot read s3://...env` | Env files not uploaded. |
+| `cannot read s3://...env` | Env files not uploaded: run the workflow `Preprod env files` with `upload`. |
 | `ResourceInitializationError` in the service events | The env file is missing or malformed: one `KEY=value` per line, no quotes, no `export`. |
 | `CannotPullContainerError` | The image is missing in that region's ECR, or was expired. |
 | `not authorized to perform: ecr:...` in Stockholm or Ohio | Section 2 step 1 was applied before the per-region change. Apply it again from the branch. |

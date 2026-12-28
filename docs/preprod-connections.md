@@ -88,7 +88,11 @@ redis://:<redis password>@redis-rw.eu-north-1.platform.internal:6379/0
 
 PostgreSQL accepts connections with or without TLS from the backend. If the driver insists on TLS, it must accept a self-signed certificate: `?sslmode=require` for libpq and Prisma, `?sslmode=no-verify` for node-postgres.
 
-### Do it with one template, not by hand
+### Already done from dev's settings
+
+The workflow `Preprod env files` on `main` (action `upload`) makes all nine files from dev's and is the normal way. The template method below is an alternative that **overwrites** them; use one or the other.
+
+### Alternative: one template per service
 
 `scripts/preprod.sh env` fills in the right address and password for each region and uploads the files the services read at start. Write each file once, with placeholders, in `preprod-env/` (git-ignored).
 
