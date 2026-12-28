@@ -1,0 +1,92 @@
+name: Temporary v2 on ECS
+
+# Temporary app-xelta-frontend-v2 + app-xelta from deploy/staging (scripts/temp-v2.sh).
+# Runs from its own branches, so nothing has to be merged:
+#   push to temp/v2-deploy    build deploy/staging of both repos and deploy
+#   push to temp/v2-destroy   delete everything
+on:
+  push:
+    branches: [temp/v2-deploy, temp/v2-destroy]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: temp-v2
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+
+jobs:
+  build:
+    if: github.ref_name == 'temp/v2-deploy'
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        include:
+          - { service: frontend, repo: app-xelta-frontend-v2 }
+          - { service: backend, repo: app-xelta }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: matchbest-group/${{ matrix.repo }}
+          ref: deploy/staging
+          token: ${{ secrets.SERVICE_REPOS_TOKEN }}
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push
+        env:
+          REPO: apps/tmpv2-${{ matrix.service }}
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          sha=$(git rev-parse HEAD); echo "commit $sha"
+          aws ecr describe-repositories --repository-names "$REPO" >/dev/null 2>&1 ||
+            aws ecr create-repository --repository-name "$REPO" --tags Key=Component,Value=temp-v2 >/dev/null
+          if ! aws ecr describe-images --repository-name "$REPO" --image-ids "imageTag=$sha" >/dev/null 2>&1; then
+            docker build -t "$REGISTRY/$REPO:$sha" .
+            docker push "$REGISTRY/$REPO:$sha"
+          fi
+          echo "$REGISTRY/$REPO:$sha" | sed 's/^[0-9]*/ACCOUNT/' > image.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.service }}
+          path: image.txt
+          retention-days: 1
+
+  up:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 40
+    steps: &setup
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+      - uses: actions/download-artifact@v4
+        if: github.ref_name == 'temp/v2-deploy'
+      - run: |
+          if [ "$GITHUB_REF_NAME" = temp/v2-destroy ]; then exec scripts/temp-v2.sh down; fi
+          account=$(aws sts get-caller-identity --query Account --output text)
+          FRONTEND_IMAGE=$(sed "s/^ACCOUNT/$account/" image-frontend/image.txt)
+          BACKEND_IMAGE=$(sed "s/^ACCOUNT/$account/" image-backend/image.txt)
+          export FRONTEND_IMAGE BACKEND_IMAGE
+          scripts/temp-v2.sh up
+
+  down:
+    if: github.ref_name == 'temp/v2-destroy'
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 30
+    steps: *setup
