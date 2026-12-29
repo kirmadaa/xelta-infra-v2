@@ -274,7 +274,9 @@ resource "aws_autoscaling_group" "this" {
         on_demand_base_capacity                  = 0
         on_demand_percentage_above_base_capacity = var.on_demand ? 100 : 0
         on_demand_allocation_strategy            = "prioritized"
-        spot_allocation_strategy                 = "price-capacity-optimized"
+        # Unused when on-demand, but moving a live group off lowest-price is rejected: the
+        # provider resends its stored spot_instance_pools, which only lowest-price accepts.
+        spot_allocation_strategy = var.on_demand ? "lowest-price" : "price-capacity-optimized"
       }
 
       launch_template {
