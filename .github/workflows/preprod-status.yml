@@ -1,0 +1,35 @@
+name: Preprod status
+
+# Read-only: servers, why they were replaced, disks, database health, ECS services
+# (scripts/preprod-status.sh). Changes nothing. Runs when one of its files is pushed to the
+# preprod branch; for a fresh report, open the last run and choose "Re-run all jobs".
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/vigilant-dijkstra-ccumfu]
+    paths:
+      - .github/workflows/preprod-status.yml
+      - scripts/preprod-status.sh
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    environment: preprod
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      - run: bash scripts/preprod-status.sh | tee status.txt
+
+      - if: always()
+        run: |
+          { echo '```'; cat status.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
