@@ -1,4 +1,4 @@
-# One Spot jump host with a public address that reaches the databases of several peered
+# One jump host with a public address that reaches the databases of several peered
 # regions, for loading and dumping test data. For throwaway environments only: the
 # private, Session Manager-only host for long-lived environments is modules/jump-host.
 
@@ -120,14 +120,14 @@ resource "aws_ec2_subnet_cidr_reservation" "fixed_ip" {
 
 # The boot script moves this address to the running instance.
 resource "aws_eip" "jump" {
-  # checkov:skip=CKV2_AWS_19:The boot script attaches it to the running Spot instance.
+  # checkov:skip=CKV2_AWS_19:The boot script attaches it to the running instance.
   domain = "vpc"
 
   tags = merge(local.base_tags, { Name = "${local.name}-eip" })
 }
 
 # ---------------------------------------------------------------------------
-# Instance: a Spot group of one, on whichever listed type has capacity. The dump
+# Instance: an on-demand group of one, on the first listed type with capacity. The dump
 # files are on a volume that moves to the replacement after an interruption.
 # ---------------------------------------------------------------------------
 
@@ -166,7 +166,7 @@ module "node" {
   ami_id                      = var.ami_id
   instance_type               = var.instance_types[0]
   spot_instance_types         = var.instance_types
-  spot_allocation_strategy    = "lowest-price"
+  on_demand                   = true
   replace_on_change           = true
   subnet_id                   = aws_ec2_subnet_cidr_reservation.fixed_ip.subnet_id
   fixed_private_ip            = local.fixed_ip

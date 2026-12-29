@@ -26,7 +26,7 @@ variable "ssh_allowed_cidrs" {
 }
 
 variable "instance_types" {
-  description = "arm64 Spot instance types the host may run on. The cheapest available one is used; the larger ones are fallbacks for when a zone has no Spot capacity."
+  description = "arm64 on-demand instance types the host may run on, in order of preference."
   type        = list(string)
   default     = ["t4g.nano", "t4g.micro", "t4g.small"]
 }

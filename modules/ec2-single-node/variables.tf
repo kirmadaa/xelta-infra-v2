@@ -140,10 +140,10 @@ variable "associate_public_ip_address" {
   default     = false
 }
 
-variable "spot_allocation_strategy" {
-  type        = string
-  description = "How the group chooses among spot_instance_types. lowest-price is cheapest but is interrupted more often."
-  default     = "price-capacity-optimized"
+variable "on_demand" {
+  type        = bool
+  description = "Run on-demand instead of Spot, on the first of spot_instance_types that has capacity. AWS does not reclaim the node."
+  default     = false
 }
 
 variable "replace_on_change" {

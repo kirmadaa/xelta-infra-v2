@@ -39,7 +39,7 @@ variable "subnet_id" {
 
 variable "fixed_private_ip" {
   type        = string
-  description = "Fixed private IPv4 address inside subnet_id, kept across Spot replacements."
+  description = "Fixed private IPv4 address inside subnet_id, kept across replacements."
 }
 
 variable "ami_id" {
@@ -49,7 +49,7 @@ variable "ami_id" {
 
 variable "instance_types" {
   type        = list(string)
-  description = "arm64 Spot instance types the node may run on, 1 GiB or more. The cheapest available one is used."
+  description = "arm64 on-demand instance types the node may run on, 1 GiB or more, in order of preference."
   default     = ["t4g.micro", "t4g.small"]
 }
 

@@ -1,6 +1,6 @@
 # -----------------------------------------------------------------------------
 # modules/data-node/main.tf
-# PostgreSQL and Valkey on one Spot instance, for throwaway environments.
+# PostgreSQL and Valkey on one small instance, for throwaway environments.
 #
 # Each region is a self-contained cell: its own PostgreSQL and its own Valkey, with
 # no replication and no access from the other regions.
@@ -101,14 +101,14 @@ module "node" {
   region_short = var.region_short
   component    = "data"
 
-  ami_id                   = var.ami_id
-  instance_type            = var.instance_types[0]
-  spot_instance_types      = var.instance_types
-  spot_allocation_strategy = "lowest-price"
-  replace_on_change        = true
-  subnet_id                = var.subnet_id
-  fixed_private_ip         = var.fixed_private_ip
-  security_group_ids       = [aws_security_group.this.id]
+  ami_id              = var.ami_id
+  instance_type       = var.instance_types[0]
+  spot_instance_types = var.instance_types
+  on_demand           = true
+  replace_on_change   = true
+  subnet_id           = var.subnet_id
+  fixed_private_ip    = var.fixed_private_ip
+  security_group_ids  = [aws_security_group.this.id]
 
   root_volume_size = 10
   data_volume_size = var.data_volume_size
