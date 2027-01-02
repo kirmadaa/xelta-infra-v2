@@ -11,7 +11,7 @@ HOST=${HOST:-app-v2.xelta.ai}
 NAME=xelta-dev-aps1-tmpv2          # every resource carries this name
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 BUCKET=$NAME-config-$ACCOUNT       # matches what dev's ecs-deploy role may write (xelta-dev-*-config*)
-DEPLOY=${DEPLOY:-backend frontend}     # services "up" rolls out
+DEPLOY=${DEPLOY-backend frontend}      # services "up" rolls out; empty = none
 BACKEND_DNS=backend-v2             # in dev's Cloud Map namespace
 TAGS='Key=Project,Value=xelta Key=Environment,Value=dev Key=Component,Value=temp-v2 Key=ManagedBy,Value=temp-v2-script'
 
@@ -50,6 +50,29 @@ ensure_role() { # service
     --arg b "arn:aws:s3:::$BUCKET" --arg s "$1" '{Version:"2012-10-17",Statement:[
       {Effect:"Allow",Action:"s3:GetObject",Resource:"\($b)/services/\($s)/*"},
       {Effect:"Allow",Action:"s3:GetBucketLocation",Resource:$b}]}')"
+}
+
+ensure_ci_role() { # service github-subject: lets that repo's deploy/staging branch deploy this one service, nothing else
+  local role=$NAME-$1-ci trust ecs="arn:aws:ecs:ap-south-1:$ACCOUNT"
+  trust=$(jq -nc --arg p "arn:aws:iam::$ACCOUNT:oidc-provider/token.actions.githubusercontent.com" --arg s "$2:ref:refs/heads/deploy/staging" \
+    '{Version:"2012-10-17",Statement:[{Effect:"Allow",Principal:{Federated:$p},Action:"sts:AssumeRoleWithWebIdentity",
+      Condition:{StringEquals:{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com","token.actions.githubusercontent.com:sub":$s}}}]}')
+  if aws iam get-role --role-name "$role" >/dev/null 2>&1; then
+    aws iam update-assume-role-policy --role-name "$role" --policy-document "$trust"
+  else
+    aws iam create-role --role-name "$role" --permissions-boundary "arn:aws:iam::$ACCOUNT:policy/xelta-dev-global-permission-boundary" \
+      --assume-role-policy-document "$trust" --tags $TAGS >/dev/null
+  fi
+  aws iam put-role-policy --role-name "$role" --policy-name deploy --policy-document "$(jq -nc --arg n "$NAME" --arg s "$1" --arg e "$ecs" \
+    --arg r "arn:aws:ecr:ap-south-1:$ACCOUNT:repository/apps/tmpv2-$1" --arg i "arn:aws:iam::$ACCOUNT:role/$NAME-$1" '{Version:"2012-10-17",Statement:[
+      {Effect:"Allow",Action:["ecr:GetAuthorizationToken","ecs:DescribeTaskDefinition"],Resource:"*"},
+      {Effect:"Allow",Action:["ecr:BatchCheckLayerAvailability","ecr:BatchGetImage","ecr:CompleteLayerUpload","ecr:GetDownloadUrlForLayer","ecr:InitiateLayerUpload","ecr:PutImage","ecr:BatchDeleteImage","ecr:ListImages","ecr:UploadLayerPart"],Resource:$r},
+      {Effect:"Allow",Action:"ecs:RegisterTaskDefinition",Resource:"\($e):task-definition/\($n)-\($s):*"},
+      {Effect:"Allow",Action:["ecs:DescribeServices","ecs:UpdateService"],Resource:"\($e):service/\($n)/\($n)-\($s)"},
+      {Effect:"Allow",Action:"ecs:DescribeTasks",Resource:"\($e):task/\($n)/*"},
+      {Effect:"Allow",Action:"ecs:ListTasks",Resource:"*",Condition:{ArnEquals:{"ecs:cluster":"\($e):cluster/\($n)"}}},
+      {Effect:"Allow",Action:"iam:PassRole",Resource:["\($i)-execution","\($i)-task"],Condition:{StringEquals:{"iam:PassedToService":"ecs-tasks.amazonaws.com"}}}]}')"
+  echo "pipeline role ready: $role"
 }
 
 ensure_service() { # service port cpu memory image health-path security-group extra-container-json service-args...
@@ -139,6 +162,9 @@ up() {
     ensure_role "$s"
     aws s3api head-object --bucket "$BUCKET" --key "services/$s/.env" >/dev/null 2>&1 || { echo "env file missing: services/$s/.env"; missing=1; }
   done
+  # app-xelta-frontend-v2 is a newer repository: GitHub puts the owner and repository ids in its identity
+  ensure_ci_role frontend repo:matchbest-group@236844258/app-xelta-frontend-v2@1425187792
+  ensure_ci_role backend repo:matchbest-group/app-xelta
   local fe_img be_img
   fe_img=$(image frontend); be_img=$(image backend)
   for s in "frontend $fe_img" "backend $be_img"; do none "${s#* }" && { echo "image missing: ${s%% *}"; missing=1; }; done
@@ -186,7 +212,8 @@ down() {
   for s in frontend backend; do
     aws iam delete-role-policy --role-name "$NAME-$s-execution" --policy-name env-file 2>/dev/null || true
     aws iam detach-role-policy --role-name "$NAME-$s-execution" --policy-arn arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy 2>/dev/null || true
-    for kind in execution task; do aws iam delete-role --role-name "$NAME-$s-$kind" 2>/dev/null || true; done
+    aws iam delete-role-policy --role-name "$NAME-$s-ci" --policy-name deploy 2>/dev/null || true
+    for kind in execution task ci; do aws iam delete-role --role-name "$NAME-$s-$kind" 2>/dev/null || true; done
     aws logs delete-log-group --log-group-name "/ecs/$NAME-$s" 2>/dev/null || true
     aws ecr delete-repository --repository-name "apps/tmpv2-$s" --force >/dev/null 2>&1 || true
   done

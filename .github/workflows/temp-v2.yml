@@ -31,7 +31,7 @@ jobs:
       - run: scripts/temp-v2.sh "$ACTION"
         env:
           ACTION: ${{ github.ref_name == 'temp/v2-destroy' && 'down' || 'up' }}
-          DEPLOY: frontend # empty = backend and frontend
+          DEPLOY: "" # the app repositories deploy themselves; "backend frontend" restarts both, e.g. after changing an env file
 
   down:
     if: github.ref_name == 'temp/v2-destroy'
