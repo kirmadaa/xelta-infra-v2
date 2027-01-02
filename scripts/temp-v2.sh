@@ -11,6 +11,7 @@ HOST=${HOST:-app-v2.xelta.ai}
 NAME=xelta-dev-aps1-tmpv2          # every resource carries this name
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 BUCKET=$NAME-config-$ACCOUNT       # matches what dev's ecs-deploy role may write (xelta-dev-*-config*)
+DEPLOY=${DEPLOY:-backend frontend}     # services "up" rolls out
 BACKEND_DNS=backend-v2             # in dev's Cloud Map namespace
 TAGS='Key=Project,Value=xelta Key=Environment,Value=dev Key=Component,Value=temp-v2 Key=ManagedBy,Value=temp-v2-script'
 
@@ -148,9 +149,9 @@ up() {
   # them) must not run a second time here.
   # shellcheck disable=SC2016
   local nocron='{"command":["sh","-c","echo \"require('"'node-cron'"').schedule=()=>({start(){},stop(){}})\" > /app/nocron.js; export NODE_OPTIONS=\"$NODE_OPTIONS --require /app/nocron.js\"; node src/server.js & node src/modules/adTemplates/workers/adTemplate.worker.js & node src/modules/community/workers/communityMedia.worker.js & wait"],"environment":[{"name":"PORT","value":"5000"},{"name":"REFERRAL_RETRY_CRON_ENABLED","value":"false"}]}'
-  ensure_service backend 5000 2048 4096 "$be_img" /health "$be_sg" "$nocron" \
+  [[ " $DEPLOY " != *" backend "* ]] || ensure_service backend 5000 2048 4096 "$be_img" /health "$be_sg" "$nocron" \
     --service-registries "registryArn=arn:aws:servicediscovery:ap-south-1:$ACCOUNT:service/$sd"
-  ensure_service frontend 3000 2048 4096 "$fe_img" /api/health "$fe_sg" '{"environment":[{"name":"HOSTNAME","value":"0.0.0.0"},{"name":"PORT","value":"3000"}]}' \
+  [[ " $DEPLOY " != *" frontend "* ]] || ensure_service frontend 3000 2048 4096 "$fe_img" /api/health "$fe_sg" '{"environment":[{"name":"HOSTNAME","value":"0.0.0.0"},{"name":"PORT","value":"3000"}]}' \
     --load-balancers "targetGroupArn=$tg,containerName=frontend,containerPort=3000" --health-check-grace-period-seconds 180
 
   local failed=0
